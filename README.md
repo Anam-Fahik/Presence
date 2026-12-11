@@ -62,7 +62,8 @@ Open the URL printed by Vite.
 | `npm run lint`    | Run ESLint                   |
 | `npm run format`  | Format with Prettier         |
 
-No environment variables are required.
+No environment variables are required by the app today. `.env.example` lists the
+one cross-device sync would add; leave it empty until that ships.
 
 ## Deployment
 
@@ -82,6 +83,10 @@ Optional cross-device sync — end-to-end encrypted, username and password only,
 no email address and no password recovery — is designed but not implemented.
 The plan, including the threat model and schema, lives in
 [`docs/sync-spec.md`](docs/sync-spec.md).
+
+The proposed database schema is in [`db/schema.sql`](db/schema.sql), and the one
+environment variable sync would need is listed in [`.env.example`](.env.example).
+Neither is required by the app today.
 
 ## Tech stack
 
