@@ -13,15 +13,27 @@ let client: ReturnType<typeof neon> | undefined;
 
 /**
  * Integrations disagree about the variable name, so accept the three the Neon
- * and Vercel integrations actually emit. First match wins.
+ * and Vercel integrations actually emit. Values are validated rather than
+ * trusted: `vercel env pull` writes the literal string "[SENSITIVE]" for
+ * variables Vercel has marked sensitive, and an empty string is easy to leave
+ * behind, neither of which is a usable connection string.
  */
 export function databaseUrl(): string {
-  const url =
-    process.env.DATABASE_URL ?? process.env.POSTGRES_URL ?? process.env.DATABASE_URL_UNPOOLED;
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.DATABASE_URL_UNPOOLED,
+  ];
+
+  const url = candidates.find((value) => /^postgres(ql)?:\/\//.test(value ?? ""));
 
   if (!url) {
+    const seen = candidates.map((value) => (value ?? "(missing)").slice(0, 12));
     throw new Error(
-      "No database configured. Set DATABASE_URL (or POSTGRES_URL / DATABASE_URL_UNPOOLED).",
+      "No usable database URL. Set DATABASE_URL to a postgres:// connection string. " +
+        "If the value reads [SENSITIVE], Vercel marked the variable sensitive and the " +
+        "CLI cannot decrypt it — copy the connection string from your database provider. " +
+        `Candidates seen: ${seen.join(", ")}`,
     );
   }
 
