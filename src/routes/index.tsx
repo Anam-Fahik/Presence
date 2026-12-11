@@ -456,6 +456,8 @@ function StatusPills({
 }
 
 type DraftClass = {
+  /** Stable React key so editing does not lose focus when rows are inserted. */
+  key: string;
   id?: string;
   name: string;
   room: string;
@@ -465,10 +467,16 @@ type DraftClass = {
   end_time: string;
 };
 
+function draftKey() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function toDrafts(classes: ClassRow[]): DraftClass[] {
   return [...classes]
     .sort((a, b) => a.day_index - b.day_index || a.start_time.localeCompare(b.start_time))
     .map((c) => ({
+      key: c.id,
       id: c.id,
       name: c.name,
       room: c.room ?? "",
@@ -497,6 +505,9 @@ function ScheduleEditor({
   const [cycleDays, setCycleDays] = useState(schedule?.cycle_days ?? 6);
   const [startDate, setStartDate] = useState(schedule?.start_date ?? todayISO());
   const [drafts, setDrafts] = useState<DraftClass[]>(() => toDrafts(classes));
+  const [openDays, setOpenDays] = useState<Set<number>>(
+    () => new Set(drafts.map((c) => c.day_index)),
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const dayCount = mode === "weekly" ? 7 : cycleDays;
@@ -511,31 +522,63 @@ function ScheduleEditor({
     );
   }, [dayCount]);
 
-  const addBlank = () =>
+  const groups = useMemo(
+    () =>
+      Array.from({ length: dayCount }, (_, day) => ({
+        day,
+        items: drafts
+          .map((draft, index) => ({ draft, index }))
+          .filter((item) => item.draft.day_index === day),
+      })),
+    [drafts, dayCount],
+  );
+
+  const toggleDay = (day: number) =>
+    setOpenDays((previous) => {
+      const next = new Set(previous);
+      if (next.has(day)) next.delete(day);
+      else next.add(day);
+      return next;
+    });
+
+  const addToDay = (day: number) => {
     setDrafts((d) => [
       ...d,
       {
+        key: draftKey(),
         name: "",
         room: "",
         teacher: "",
-        day_index: 0,
+        day_index: day,
         start_time: "09:00",
         end_time: "10:00",
       },
     ]);
+    setOpenDays((previous) => new Set(previous).add(day));
+  };
 
   const updateDraft = (i: number, patch: Partial<DraftClass>) =>
     setDrafts((d) => d.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+  const moveDraft = (i: number, day: number) => {
+    updateDraft(i, { day_index: day });
+    // Show the destination, otherwise the row looks like it vanished.
+    setOpenDays((previous) => new Set(previous).add(day));
+  };
   const removeDraft = (i: number) => setDrafts((d) => d.filter((_, idx) => idx !== i));
-  const duplicateDraft = (i: number) =>
-    setDrafts((d) => {
-      const source = d[i];
-      if (!source) return d;
-      // A copy is a new class: it gets a fresh id on save, so attendance history
-      // recorded against the original is not inherited.
-      const copy: DraftClass = { ...source, id: undefined, name: `${source.name} (copy)` };
-      return [...d.slice(0, i + 1), copy, ...d.slice(i + 1)];
-    });
+  const duplicateDraft = (i: number) => {
+    const source = drafts[i];
+    if (!source) return;
+    // A copy is a new class: it gets a fresh id on save, so attendance history
+    // recorded against the original is not inherited.
+    const copy: DraftClass = {
+      ...source,
+      key: draftKey(),
+      id: undefined,
+      name: `${source.name} (copy)`,
+    };
+    setDrafts((d) => [...d.slice(0, i + 1), copy, ...d.slice(i + 1)]);
+    setOpenDays((previous) => new Set(previous).add(copy.day_index));
+  };
 
   const save = () => {
     const valid = drafts.filter((c) => c.name.trim().length > 0);
@@ -649,89 +692,129 @@ function ScheduleEditor({
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-2">
         {drafts.length === 0 && (
-          <div className="text-sm text-muted-foreground border border-dashed border-border rounded-xl p-6 text-center">
-            No classes yet — add one below.
-          </div>
+          <p className="text-sm text-muted-foreground px-1">
+            No classes yet. Open a day and tap + to add one.
+          </p>
         )}
-        {drafts.map((c, i) => (
-          <div
-            key={i}
-            className="bg-surface border border-border rounded-xl p-4 grid gap-2 sm:grid-cols-4"
-          >
-            <input
-              aria-label="Class name"
-              className="sm:col-span-2 rounded-lg border border-input bg-background px-3 py-2 text-sm"
-              placeholder="Class name"
-              value={c.name}
-              onChange={(e) => updateDraft(i, { name: e.target.value })}
-            />
-            <input
-              aria-label="Room"
-              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
-              placeholder="Room"
-              value={c.room}
-              onChange={(e) => updateDraft(i, { room: e.target.value })}
-            />
-            <input
-              aria-label="Teacher"
-              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
-              placeholder="Teacher"
-              value={c.teacher}
-              onChange={(e) => updateDraft(i, { teacher: e.target.value })}
-            />
-            <select
-              aria-label="Day"
-              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
-              value={c.day_index}
-              onChange={(e) => updateDraft(i, { day_index: Number(e.target.value) })}
-            >
-              {Array.from({ length: dayCount }).map((_, di) => (
-                <option key={di} value={di}>
-                  {dayLabel(di)}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Start time"
-              type="time"
-              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
-              value={c.start_time}
-              onChange={(e) => updateDraft(i, { start_time: e.target.value })}
-            />
-            <input
-              aria-label="End time"
-              type="time"
-              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
-              value={c.end_time}
-              onChange={(e) => updateDraft(i, { end_time: e.target.value })}
-            />
-            <div className="flex gap-1">
-              <button
-                onClick={() => duplicateDraft(i)}
-                className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
-                aria-label="Duplicate class"
-                title="Duplicate class"
-              >
-                <Copy className="size-4" />
-              </button>
-              <button
-                onClick={() => removeDraft(i)}
-                className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
-                aria-label="Remove class"
-              >
-                <Trash2 className="size-4" />
-              </button>
+
+        {groups.map(({ day, items }) => {
+          const open = openDays.has(day);
+          return (
+            <div key={day} className="bg-surface border border-border rounded-xl overflow-hidden">
+              <div className="flex items-center pr-1">
+                <button
+                  onClick={() => toggleDay(day)}
+                  aria-expanded={open}
+                  className="flex-1 min-w-0 flex items-center gap-2 px-4 py-3 text-left hover:bg-muted/60 transition-colors"
+                >
+                  <ChevronRight
+                    className={`size-4 shrink-0 text-muted-foreground transition-transform ${
+                      open ? "rotate-90" : ""
+                    }`}
+                  />
+                  <span className="font-bold text-sm truncate">{dayLabel(day)}</span>
+                  <span className="ml-auto pl-2 text-[10px] font-mono uppercase tracking-widest text-muted-foreground shrink-0">
+                    {items.length === 0
+                      ? "empty"
+                      : `${items.length} ${items.length === 1 ? "class" : "classes"}`}
+                  </span>
+                </button>
+                <button
+                  onClick={() => addToDay(day)}
+                  aria-label={`Add a class on ${dayLabel(day)}`}
+                  title="Add class"
+                  className="size-9 shrink-0 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                >
+                  <Plus className="size-4" />
+                </button>
+              </div>
+
+              {open && (
+                <div className="border-t border-border p-3 space-y-2">
+                  {items.length === 0 && (
+                    <p className="text-xs text-muted-foreground px-1 py-1">
+                      Nothing scheduled on {dayLabel(day)}.
+                    </p>
+                  )}
+                  {items.map(({ draft: c, index: i }) => (
+                    <div
+                      key={c.key}
+                      className="bg-background border border-border rounded-lg p-3 grid gap-2 sm:grid-cols-4"
+                    >
+                      <input
+                        aria-label="Class name"
+                        className="sm:col-span-2 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        placeholder="Class name"
+                        value={c.name}
+                        onChange={(e) => updateDraft(i, { name: e.target.value })}
+                      />
+                      <input
+                        aria-label="Room"
+                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        placeholder="Room"
+                        value={c.room}
+                        onChange={(e) => updateDraft(i, { room: e.target.value })}
+                      />
+                      <input
+                        aria-label="Teacher"
+                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        placeholder="Teacher"
+                        value={c.teacher}
+                        onChange={(e) => updateDraft(i, { teacher: e.target.value })}
+                      />
+                      <select
+                        aria-label="Day"
+                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        value={c.day_index}
+                        onChange={(e) => moveDraft(i, Number(e.target.value))}
+                      >
+                        {Array.from({ length: dayCount }).map((_, di) => (
+                          <option key={di} value={di}>
+                            {dayLabel(di)}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label="Start time"
+                        type="time"
+                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        value={c.start_time}
+                        onChange={(e) => updateDraft(i, { start_time: e.target.value })}
+                      />
+                      <input
+                        aria-label="End time"
+                        type="time"
+                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        value={c.end_time}
+                        onChange={(e) => updateDraft(i, { end_time: e.target.value })}
+                      />
+                      <div className="flex gap-1">
+                        <button
+                          onClick={() => duplicateDraft(i)}
+                          className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                          aria-label="Duplicate class"
+                          title="Duplicate class"
+                        >
+                          <Copy className="size-4" />
+                        </button>
+                        <button
+                          onClick={() => removeDraft(i)}
+                          className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                          aria-label="Remove class"
+                          title="Remove class"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
-        ))}
-        <button
-          onClick={addBlank}
-          className="w-full py-3 rounded-xl border border-dashed border-border text-sm font-semibold hover:bg-muted flex items-center justify-center gap-2"
-        >
-          <Plus className="size-4" /> Add class
-        </button>
+          );
+        })}
       </div>
 
       <div className="mt-8 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
