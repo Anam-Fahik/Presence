@@ -11,19 +11,35 @@ No accounts, no backend, no API keys, no data leaves the device.
 - Per-day attendance: attended, missed, cancelled
 - Mark-all present/absent shortcuts
 - Day navigation with a daily attendance percentage
+- Export and import JSON backups
 - Light/dark mode
 - Data survives refreshes via `localStorage`
 
 ## Data and privacy
 
 Everything is stored under the `presence.data.v1` key in the browser's
-`localStorage`. That means:
+`localStorage`, as schema version 2. That means:
 
 - Data is per-browser and per-device.
 - There is no sync between devices.
 - Clearing site data, using a different browser, or using private browsing
   will not carry your data over.
 - Multiple people on the same browser profile share the same data.
+
+Records written under schema version 1 are migrated automatically the first
+time they are read; nothing is lost and no action is required.
+
+## Backups
+
+The database icon in the header opens **Backup and restore**:
+
+- **Export backup** downloads the full state as `presence-YYYY-MM-DD.json`.
+- **Import backup** validates the file, then offers **Merge** (keeps the newest
+  version of each record, matched by id and date) or **Replace** (overwrites
+  everything).
+
+A backup is the only recovery path. There is no account system, so a lost
+backup is a lost record.
 
 ## Getting started
 
@@ -50,13 +66,22 @@ No environment variables are required.
 
 ## Deployment
 
-`npm run build` writes a Nitro build to `.output/`. The default Nitro preset is
-Cloudflare Workers; set `NITRO_PRESET` for a different host. Deploy the
-generated output with `npx nitro deploy --prebuilt` or your host's Git
-integration.
+`npm run build` writes a Nitro build to `.output/`. The preset is detected from
+the host environment at build time: on Vercel it writes a Build Output API
+bundle to `.vercel/output/` automatically, and no `vercel.json` is required.
+Set `NITRO_PRESET` to target a host explicitly.
+
+Use Node.js 22.x or 24.x. Vite 8 requires at least 20.19, or 22.12 and above.
 
 Because this app has no server-side data, a static/SPA export is also possible
 if you configure one; the default build still includes a small SSR entry.
+
+## Roadmap
+
+Optional cross-device sync — end-to-end encrypted, username and password only,
+no email address and no password recovery — is designed but not implemented.
+The plan, including the threat model and schema, lives in
+[`docs/sync-spec.md`](docs/sync-spec.md).
 
 ## Tech stack
 

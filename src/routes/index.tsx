@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import {
@@ -13,6 +13,10 @@ import {
   ChevronRight,
   Loader2,
   Settings2,
+  Database,
+  Download,
+  Upload,
+  X,
 } from "lucide-react";
 
 import {
@@ -22,9 +26,14 @@ import {
   getAttendanceForRange,
   setAttendance,
   markAllForDay,
+  exportState,
+  importState,
+  parseExport,
   STORAGE_KEY,
   type LocalClass,
   type LocalSchedule,
+  type ExportPayload,
+  type ImportMode,
 } from "@/lib/local-store";
 
 export const Route = createFileRoute("/")({
@@ -74,6 +83,7 @@ function AppPage() {
   const dark =
     typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   const [darkState, setDarkState] = useState(dark);
+  const [dataOpen, setDataOpen] = useState(false);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -106,7 +116,7 @@ function AppPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans pb-32">
-      <TopNav dark={darkState} onToggleDark={toggleDark} />
+      <TopNav dark={darkState} onToggleDark={toggleDark} onOpenData={() => setDataOpen(true)} />
 
       <main className="max-w-3xl mx-auto px-4 py-8">
         {active?.schedule ? (
@@ -127,11 +137,25 @@ function AppPage() {
           />
         )}
       </main>
+
+      <DataSheet
+        open={dataOpen}
+        onClose={() => setDataOpen(false)}
+        onApplied={() => qc.invalidateQueries()}
+      />
     </div>
   );
 }
 
-function TopNav({ dark, onToggleDark }: { dark: boolean; onToggleDark: () => void }) {
+function TopNav({
+  dark,
+  onToggleDark,
+  onOpenData,
+}: {
+  dark: boolean;
+  onToggleDark: () => void;
+  onOpenData: () => void;
+}) {
   return (
     <nav className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b border-border">
       <div className="max-w-3xl mx-auto px-4 h-14 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
@@ -145,6 +169,13 @@ function TopNav({ dark, onToggleDark }: { dark: boolean; onToggleDark: () => voi
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            onClick={onOpenData}
+            aria-label="Data and backups"
+            className="size-9 grid place-items-center rounded-full hover:bg-muted transition-colors"
+          >
+            <Database className="size-4" />
+          </button>
           <button
             onClick={onToggleDark}
             aria-label="Toggle dark mode"
@@ -602,6 +633,156 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
           Save schedule ({drafts.filter((d) => d.name.trim()).length})
         </button>
       </div>
+    </div>
+  );
+}
+
+function DataSheet({
+  open,
+  onClose,
+  onApplied,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onApplied: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<ExportPayload | null>(null);
+
+  useEffect(() => {
+    if (!open) setPending(null);
+  }, [open]);
+
+  if (!open) return null;
+
+  const backup = () => {
+    const payload = exportState();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `presence-${payload.exported_at.slice(0, 10)}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    toast.success("Backup downloaded");
+  };
+
+  const readFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setPending(parseExport(await file.text()));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not read that file");
+    }
+  };
+
+  const apply = (mode: ImportMode) => {
+    if (!pending) return;
+    const summary = importState(pending, mode);
+    toast.success(
+      mode === "merge"
+        ? `Merged ${summary.classes} classes and ${summary.attendance} attendance records`
+        : `Restored ${summary.classes} classes and ${summary.attendance} attendance records`,
+    );
+    setPending(null);
+    onApplied();
+    onClose();
+  };
+
+  const counts = pending
+    ? {
+        classes: pending.state.classes.filter((c) => !c.deleted).length,
+        attendance: pending.state.attendance.filter((a) => !a.deleted).length,
+      }
+    : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-foreground/30 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18 }}
+        onClick={(event) => event.stopPropagation()}
+        className="w-full sm:max-w-md bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-xl"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
+              Your data
+            </div>
+            <h2 className="text-xl font-extrabold tracking-tight mt-1">Backup and restore</h2>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="size-8 grid place-items-center rounded-full hover:bg-muted text-muted-foreground shrink-0"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <p className="text-sm text-muted-foreground mt-3">
+          Everything stays in this browser. Download a backup before clearing site data or moving to
+          another device.
+        </p>
+
+        <div className="mt-5 space-y-2">
+          <button
+            onClick={backup}
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-foreground text-background font-extrabold text-sm"
+          >
+            <Download className="size-4" /> Export backup
+          </button>
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-border font-semibold text-sm hover:bg-muted"
+          >
+            <Upload className="size-4" /> Import backup
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => {
+              void readFile(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+        </div>
+
+        {counts && (
+          <div className="mt-4 rounded-xl border border-border p-4">
+            <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
+              Backup contents
+            </div>
+            <p className="text-sm mt-2">
+              <span className="font-bold">{counts.classes}</span> classes ·{" "}
+              <span className="font-bold">{counts.attendance}</span> attendance records
+            </p>
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <button
+                onClick={() => apply("merge")}
+                className="py-2.5 rounded-lg bg-foreground text-background font-bold text-xs uppercase tracking-wider"
+              >
+                Merge
+              </button>
+              <button
+                onClick={() => apply("replace")}
+                className="py-2.5 rounded-lg border border-border font-bold text-xs uppercase tracking-wider hover:bg-muted"
+              >
+                Replace
+              </button>
+            </div>
+            <p className="text-[10px] font-mono text-muted-foreground uppercase mt-2">
+              Merge keeps the newest version of each record
+            </p>
+          </div>
+        )}
+      </motion.div>
     </div>
   );
 }
