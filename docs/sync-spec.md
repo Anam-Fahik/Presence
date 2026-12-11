@@ -13,6 +13,7 @@ unchanged.
 same timetable and attendance history.
 
 **Non-goals.**
+
 - No email address, phone number, real name, or any other personal identifier.
 - No server-side access to timetable or attendance content.
 - No self-serve password recovery.
@@ -20,27 +21,27 @@ same timetable and attendance history.
 
 ## 2. Decisions
 
-| # | Decision | Rationale |
-|---|---|---|
-| 1 | Identity is `username` + `password` only | Nothing in the credential is a personal identifier, so there is no inbox to phish and no addressable profile to steal |
-| 2 | No email column exists in the schema | A column that does not exist cannot accidentally be populated later |
-| 3 | No password recovery, ever | Recovery is the weakest link in every account system; removing it removes the attack surface |
-| 4 | Export/import JSON is the stated recovery path | Users can always take their data with them and restore it manually |
-| 5 | Vault is end-to-end encrypted | A database breach yields ciphertext, not attendance records |
-| 6 | Server never receives the raw password | Client derives an auth key; the password never crosses the wire |
-| 7 | One encrypted document per user | Sync model stays trivial; no per-row merge across devices |
-| 8 | Guest mode is the default | Signup is additive, never required |
+| #   | Decision                                       | Rationale                                                                                                             |
+| --- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 1   | Identity is `username` + `password` only       | Nothing in the credential is a personal identifier, so there is no inbox to phish and no addressable profile to steal |
+| 2   | No email column exists in the schema           | A column that does not exist cannot accidentally be populated later                                                   |
+| 3   | No password recovery, ever                     | Recovery is the weakest link in every account system; removing it removes the attack surface                          |
+| 4   | Export/import JSON is the stated recovery path | Users can always take their data with them and restore it manually                                                    |
+| 5   | Vault is end-to-end encrypted                  | A database breach yields ciphertext, not attendance records                                                           |
+| 6   | Server never receives the raw password         | Client derives an auth key; the password never crosses the wire                                                       |
+| 7   | One encrypted document per user                | Sync model stays trivial; no per-row merge across devices                                                             |
+| 8   | Guest mode is the default                      | Signup is additive, never required                                                                                    |
 
 ## 3. Threat model
 
-| Threat | Outcome |
-|---|---|
-| Database dump | Usernames, Argon2id hashes, encrypted vaults. No attendance data, no PII beyond a handle |
-| Credential stuffing | Rate limited per username and per IP |
-| XSS on the app origin | Game over — the client holds the decryption key. Mitigated by a strict CSP, not by crypto |
-| Malicious hosting / supply chain | Same class of risk as XSS; no E2EE scheme can prevent it in a browser |
-| Lost password | Data is unrecoverable by design. Export/import is the only path |
-| Username enumeration | Salts endpoint returns deterministic dummy values for unknown users |
+| Threat                           | Outcome                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------- |
+| Database dump                    | Usernames, Argon2id hashes, encrypted vaults. No attendance data, no PII beyond a handle  |
+| Credential stuffing              | Rate limited per username and per IP                                                      |
+| XSS on the app origin            | Game over — the client holds the decryption key. Mitigated by a strict CSP, not by crypto |
+| Malicious hosting / supply chain | Same class of risk as XSS; no E2EE scheme can prevent it in a browser                     |
+| Lost password                    | Data is unrecoverable by design. Export/import is the only path                           |
+| Username enumeration             | Salts endpoint returns deterministic dummy values for unknown users                       |
 
 Explicitly accepted: the server operator can serve modified JavaScript. Any
 browser-delivered E2EE has this property. State it in the UI rather than
@@ -123,21 +124,23 @@ Routes live in `src/routes/api/` using this version's server-route shape:
 export const Route = createFileRoute("/api/vault")({
   server: {
     handlers: {
-      GET: async ({ request }) => { /* ... */ },
+      GET: async ({ request }) => {
+        /* ... */
+      },
     },
   },
 });
 ```
 
-| Method | Path | Body / params | Response |
-|---|---|---|---|
-| GET | `/api/auth/salts` | `?username=` | `{ authSalt, encSalt }` (dummy values if unknown) |
-| POST | `/api/auth/register` | `{ username, authKey, authSalt, encSalt, wrappedDek }` | `204` + session cookie |
-| POST | `/api/auth/login` | `{ username, authKey }` | `{ wrappedDek }` + session cookie |
-| POST | `/api/auth/logout` | — | `204`, cookie cleared |
-| GET | `/api/vault` | — | `{ version, nonce, ciphertext }` |
-| PUT | `/api/vault` | `{ baseVersion, nonce, ciphertext }` | `200 { version }` or `409 { version, nonce, ciphertext }` |
-| DELETE | `/api/account` | `{ authKey }` | `204`, cascade delete |
+| Method | Path                 | Body / params                                          | Response                                                  |
+| ------ | -------------------- | ------------------------------------------------------ | --------------------------------------------------------- |
+| GET    | `/api/auth/salts`    | `?username=`                                           | `{ authSalt, encSalt }` (dummy values if unknown)         |
+| POST   | `/api/auth/register` | `{ username, authKey, authSalt, encSalt, wrappedDek }` | `204` + session cookie                                    |
+| POST   | `/api/auth/login`    | `{ username, authKey }`                                | `{ wrappedDek }` + session cookie                         |
+| POST   | `/api/auth/logout`   | —                                                      | `204`, cookie cleared                                     |
+| GET    | `/api/vault`         | —                                                      | `{ version, nonce, ciphertext }`                          |
+| PUT    | `/api/vault`         | `{ baseVersion, nonce, ciphertext }`                   | `200 { version }` or `409 { version, nonce, ciphertext }` |
+| DELETE | `/api/account`       | `{ authKey }`                                          | `204`, cascade delete                                     |
 
 **Session cookie:** `presence_session`, random 32 bytes (base64url), stored as
 `sha256(token)`, `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`.
@@ -149,15 +152,15 @@ Return a generic `401` — never distinguish "no such user" from "wrong password
 
 ## 7. Client architecture
 
-| File | Change |
-|---|---|
-| `src/lib/crypto.ts` | new — `deriveKeys`, `wrapDek`, `unwrapDek`, `encryptVault`, `decryptVault` |
-| `src/lib/sync-client.ts` | new — typed wrappers over the API |
+| File                     | Change                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `src/lib/crypto.ts`      | new — `deriveKeys`, `wrapDek`, `unwrapDek`, `encryptVault`, `decryptVault`           |
+| `src/lib/sync-client.ts` | new — typed wrappers over the API                                                    |
 | `src/lib/local-store.ts` | `version` 1 → 2 (add `updated_at`, tombstones); add `exportState()`, `importState()` |
-| `src/routes/sync.tsx` | new — sign in / sign up screen |
-| `src/routes/index.tsx` | sync status badge, conflict dialog, account menu |
-| `src/routes/api/**` | new — handlers from §6 |
-| `src/routes/__root.tsx` | CSP header in the existing `head` config |
+| `src/routes/sync.tsx`    | new — sign in / sign up screen                                                       |
+| `src/routes/index.tsx`   | sync status badge, conflict dialog, account menu                                     |
+| `src/routes/api/**`      | new — handlers from §6                                                               |
+| `src/routes/__root.tsx`  | CSP header in the existing `head` config                                             |
 
 `localStorage` stays the working copy. The vault is an encrypted snapshot of it.
 Every mutation writes locally first, then schedules a debounced push (~2s), so
@@ -170,11 +173,11 @@ type LocalAttendance = {
   class_id: string;
   date: string;
   status: AttendanceStatus;
-  updated_at: string;   // NEW — ISO timestamp, drives merge
-  deleted?: true;       // NEW — tombstone, stops deletes from resurrecting
+  updated_at: string; // NEW — ISO timestamp, drives merge
+  deleted?: true; // NEW — tombstone, stops deletes from resurrecting
 };
 
-type LocalClass = { /* ...existing... */ deleted?: true; };  // NEW tombstone
+type LocalClass = { /* ...existing... */ deleted?: true }; // NEW tombstone
 ```
 
 Migration: on read, if `version === 1`, stamp every record with
@@ -222,24 +225,24 @@ into `__server.func` (verified: `config.json` falls through to `/__server`).
 
 New requirements:
 
-| Item | Value |
-|---|---|
-| Env vars | `DATABASE_URL` (Neon or Supabase Postgres) |
-| Function region | Aligned with the DB region, or every sync pays a cross-region round trip |
-| Runtime | Node 22.x or 24.x |
-| Dependencies | `hash-wasm` (or `@node-rs/argon2`), `@neondatabase/serverless` |
-| Rate limiting | Postgres table (§5) or Vercel WAF rules — no in-process state on serverless |
+| Item            | Value                                                                       |
+| --------------- | --------------------------------------------------------------------------- |
+| Env vars        | `DATABASE_URL` (Neon or Supabase Postgres)                                  |
+| Function region | Aligned with the DB region, or every sync pays a cross-region round trip    |
+| Runtime         | Node 22.x or 24.x                                                           |
+| Dependencies    | `hash-wasm` (or `@node-rs/argon2`), `@neondatabase/serverless`              |
+| Rate limiting   | Postgres table (§5) or Vercel WAF rules — no in-process state on serverless |
 
 Cold starts are fine: Argon2id at 19 MiB runs well inside the default budget.
 
 ## 13. Phases
 
-| Phase | Deliverable | Effort |
-|---|---|---|
-| 0 | `local-store` v2 + export/import UI | 0.5 day |
-| 1 | Schema, DB access, auth endpoints, sessions, rate limits | 1.5 days |
-| 2 | Client crypto, sign-in screen, vault push/pull, merge | 1 day |
-| 3 | CSP, conflict dialog, account deletion, hardening | 1 day |
+| Phase | Deliverable                                              | Effort   |
+| ----- | -------------------------------------------------------- | -------- |
+| 0     | `local-store` v2 + export/import UI                      | 0.5 day  |
+| 1     | Schema, DB access, auth endpoints, sessions, rate limits | 1.5 days |
+| 2     | Client crypto, sign-in screen, vault push/pull, merge    | 1 day    |
+| 3     | CSP, conflict dialog, account deletion, hardening        | 1 day    |
 
 Phase 0 alone is worth shipping even if sync never happens.
 

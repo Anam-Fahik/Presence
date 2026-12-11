@@ -54,13 +54,14 @@ Open the URL printed by Vite.
 
 ## Scripts
 
-| Command           | What it does                 |
-| ----------------- | ---------------------------- |
-| `npm run dev`     | Start the development server |
-| `npm run build`   | Build for production         |
-| `npm run preview` | Preview the production build |
-| `npm run lint`    | Run ESLint                   |
-| `npm run format`  | Format with Prettier         |
+| Command            | What it does                             |
+| ------------------ | ---------------------------------------- |
+| `npm run dev`      | Start the development server             |
+| `npm run build`    | Build for production                     |
+| `npm run preview`  | Preview the production build             |
+| `npm run lint`     | Run ESLint                               |
+| `npm run format`   | Format with Prettier                     |
+| `npm run db:apply` | Create the sync tables in `DATABASE_URL` |
 
 No environment variables are required by the app today. `.env.example` lists the
 one cross-device sync would add; leave it empty until that ships.
@@ -79,14 +80,20 @@ if you configure one; the default build still includes a small SSR entry.
 
 ## Roadmap
 
-Optional cross-device sync — end-to-end encrypted, username and password only,
-no email address and no password recovery — is designed but not implemented.
-The plan, including the threat model and schema, lives in
-[`docs/sync-spec.md`](docs/sync-spec.md).
+Optional cross-device sync is designed but not implemented. It is end-to-end
+encrypted, uses a username and password only, and collects no email address, so
+there is no password recovery — exports are the backup path.
 
-The proposed database schema is in [`db/schema.sql`](db/schema.sql), and the one
-environment variable sync would need is listed in [`.env.example`](.env.example).
-Neither is required by the app today.
+| Document                                       | Contents                                          |
+| ---------------------------------------------- | ------------------------------------------------- |
+| [`docs/sync-spec.md`](docs/sync-spec.md)       | Threat model, key hierarchy, schema, merge policy |
+| [`docs/api-contract.md`](docs/api-contract.md) | Endpoint shapes, status codes, rate limits        |
+| [`db/schema.sql`](db/schema.sql)               | Postgres tables, ready to apply                   |
+| [`.env.example`](.env.example)                 | The one environment variable sync would need      |
+
+Phase 0 (schema v2 plus export/import) has shipped. Phase 1 (auth and vault
+endpoints) is specified and awaiting implementation. The app itself still needs
+no database and no environment variables.
 
 ## Tech stack
 
