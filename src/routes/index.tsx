@@ -13,6 +13,8 @@ import {
   ChevronRight,
   Loader2,
   Settings2,
+  Pencil,
+  Copy,
   Database,
   Download,
   Upload,
@@ -84,6 +86,7 @@ function AppPage() {
     typeof document !== "undefined" && document.documentElement.classList.contains("dark");
   const [darkState, setDarkState] = useState(dark);
   const [dataOpen, setDataOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -113,29 +116,47 @@ function AppPage() {
   }
 
   const active = scheduleQ.data;
+  const hasSchedule = Boolean(active?.schedule);
+  const showEditor = !hasSchedule || editing;
 
   return (
     <div className="min-h-screen bg-background text-foreground font-sans pb-32">
-      <TopNav dark={darkState} onToggleDark={toggleDark} onOpenData={() => setDataOpen(true)} />
+      <TopNav
+        dark={darkState}
+        onToggleDark={toggleDark}
+        onOpenData={() => setDataOpen(true)}
+        onEditSchedule={hasSchedule && !editing ? () => setEditing(true) : undefined}
+      />
 
       <main className="max-w-3xl mx-auto px-4 py-8">
-        {active?.schedule ? (
+        {showEditor ? (
+          <ScheduleEditor
+            schedule={active?.schedule ?? null}
+            classes={active?.classes ?? []}
+            onSaved={() => {
+              qc.invalidateQueries();
+              setEditing(false);
+            }}
+            onCancel={
+              hasSchedule
+                ? () => {
+                    qc.invalidateQueries();
+                    setEditing(false);
+                  }
+                : undefined
+            }
+            onDeleted={() => {
+              qc.invalidateQueries();
+              setEditing(false);
+            }}
+          />
+        ) : active?.schedule ? (
           <TodayView
             schedule={active.schedule}
             classes={active.classes}
-            onResetSchedule={() => {
-              deleteSchedule();
-              qc.invalidateQueries();
-            }}
+            onEdit={() => setEditing(true)}
           />
-        ) : (
-          <Onboarding
-            onSaved={() => {
-              qc.invalidateQueries({ queryKey: ["schedule"] });
-              qc.invalidateQueries({ queryKey: ["attendance"] });
-            }}
-          />
-        )}
+        ) : null}
       </main>
 
       <DataSheet
@@ -151,10 +172,12 @@ function TopNav({
   dark,
   onToggleDark,
   onOpenData,
+  onEditSchedule,
 }: {
   dark: boolean;
   onToggleDark: () => void;
   onOpenData: () => void;
+  onEditSchedule?: () => void;
 }) {
   return (
     <nav className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b border-border">
@@ -169,6 +192,16 @@ function TopNav({
           </span>
         </div>
         <div className="flex items-center gap-1">
+          {onEditSchedule && (
+            <button
+              onClick={onEditSchedule}
+              aria-label="Edit schedule"
+              title="Edit schedule"
+              className="size-9 grid place-items-center rounded-full hover:bg-muted transition-colors"
+            >
+              <Pencil className="size-4" />
+            </button>
+          )}
           <button
             onClick={onOpenData}
             aria-label="Data and backups"
@@ -192,11 +225,11 @@ function TopNav({
 function TodayView({
   schedule,
   classes,
-  onResetSchedule,
+  onEdit,
 }: {
   schedule: Schedule;
   classes: ClassRow[];
-  onResetSchedule: () => void;
+  onEdit: () => void;
 }) {
   const qc = useQueryClient();
   const [date, setDate] = useState(new Date());
@@ -291,10 +324,10 @@ function TodayView({
           <p className="font-semibold">No classes on this day</p>
           <p className="text-sm text-muted-foreground mt-1">Enjoy the break.</p>
           <button
-            onClick={onResetSchedule}
+            onClick={onEdit}
             className="mt-6 text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
           >
-            <Settings2 className="size-3" /> Reset schedule
+            <Settings2 className="size-3" /> Edit schedule
           </button>
         </div>
       ) : (
@@ -423,6 +456,7 @@ function StatusPills({
 }
 
 type DraftClass = {
+  id?: string;
   name: string;
   room: string;
   teacher: string;
@@ -431,14 +465,51 @@ type DraftClass = {
   end_time: string;
 };
 
-function Onboarding({ onSaved }: { onSaved: () => void }) {
-  const [mode, setMode] = useState<"weekly" | "rotating">("weekly");
-  const [cycleDays, setCycleDays] = useState(6);
-  const [startDate, setStartDate] = useState(todayISO());
-  const [drafts, setDrafts] = useState<DraftClass[]>([]);
+function toDrafts(classes: ClassRow[]): DraftClass[] {
+  return [...classes]
+    .sort((a, b) => a.day_index - b.day_index || a.start_time.localeCompare(b.start_time))
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      room: c.room ?? "",
+      teacher: c.teacher ?? "",
+      day_index: c.day_index,
+      start_time: c.start_time.slice(0, 5),
+      end_time: c.end_time.slice(0, 5),
+    }));
+}
+
+function ScheduleEditor({
+  schedule,
+  classes,
+  onSaved,
+  onCancel,
+  onDeleted,
+}: {
+  schedule: Schedule | null;
+  classes: ClassRow[];
+  onSaved: () => void;
+  onCancel?: () => void;
+  onDeleted?: () => void;
+}) {
+  const isEdit = Boolean(schedule);
+  const [mode, setMode] = useState<"weekly" | "rotating">(schedule?.mode ?? "weekly");
+  const [cycleDays, setCycleDays] = useState(schedule?.cycle_days ?? 6);
+  const [startDate, setStartDate] = useState(schedule?.start_date ?? todayISO());
+  const [drafts, setDrafts] = useState<DraftClass[]>(() => toDrafts(classes));
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const dayCount = mode === "weekly" ? 7 : cycleDays;
   const dayLabel = (i: number) => (mode === "weekly" ? WEEK_DAYS[i] : `Day ${i + 1}`);
+
+  // Shortening a rotating cycle would strand classes on days that no longer exist.
+  useEffect(() => {
+    setDrafts((current) =>
+      current.every((c) => c.day_index < dayCount)
+        ? current
+        : current.map((c) => (c.day_index < dayCount ? c : { ...c, day_index: dayCount - 1 })),
+    );
+  }, [dayCount]);
 
   const addBlank = () =>
     setDrafts((d) => [
@@ -456,6 +527,15 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
   const updateDraft = (i: number, patch: Partial<DraftClass>) =>
     setDrafts((d) => d.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
   const removeDraft = (i: number) => setDrafts((d) => d.filter((_, idx) => idx !== i));
+  const duplicateDraft = (i: number) =>
+    setDrafts((d) => {
+      const source = d[i];
+      if (!source) return d;
+      // A copy is a new class: it gets a fresh id on save, so attendance history
+      // recorded against the original is not inherited.
+      const copy: DraftClass = { ...source, id: undefined, name: `${source.name} (copy)` };
+      return [...d.slice(0, i + 1), copy, ...d.slice(i + 1)];
+    });
 
   const save = () => {
     const valid = drafts.filter((c) => c.name.trim().length > 0);
@@ -463,21 +543,27 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
       toast.error("Add at least one class");
       return;
     }
+    const backwards = valid.find((c) => c.end_time <= c.start_time);
+    if (backwards) {
+      toast.error(`${backwards.name.trim()}: end time must be after the start time`);
+      return;
+    }
     saveSchedule({
       mode,
       cycle_days: mode === "rotating" ? cycleDays : undefined,
       start_date: startDate,
       classes: valid.map((c) => ({
+        id: c.id,
         name: c.name.trim(),
-        room: c.room || null,
-        teacher: c.teacher || null,
+        room: c.room.trim() || null,
+        teacher: c.teacher.trim() || null,
         color: null,
         day_index: c.day_index,
         start_time: c.start_time,
         end_time: c.end_time,
       })),
     });
-    toast.success("Schedule saved on this device");
+    toast.success(isEdit ? "Schedule updated" : "Schedule saved on this device");
     onSaved();
   };
 
@@ -485,11 +571,15 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
     <div>
       <div className="mb-8">
         <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground mb-1">
-          Schedule setup
+          {isEdit ? "Schedule settings" : "Schedule setup"}
         </div>
-        <h1 className="text-3xl font-extrabold tracking-tight">Configure your schedule</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight">
+          {isEdit ? "Edit your schedule" : "Configure your schedule"}
+        </h1>
         <p className="text-muted-foreground mt-2 text-sm max-w-[52ch]">
-          Pick how your term is structured, then add your classes. Everything stays in this browser.
+          {isEdit
+            ? "Change times, rooms or days. Attendance you have already recorded is kept."
+            : "Pick how your term is structured, then add your classes. Everything stays in this browser."}
         </p>
       </div>
 
@@ -568,21 +658,31 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
         {drafts.map((c, i) => (
           <div
             key={i}
-            className="bg-surface border border-border rounded-xl p-4 grid gap-2 sm:grid-cols-6"
+            className="bg-surface border border-border rounded-xl p-4 grid gap-2 sm:grid-cols-4"
           >
             <input
+              aria-label="Class name"
               className="sm:col-span-2 rounded-lg border border-input bg-background px-3 py-2 text-sm"
               placeholder="Class name"
               value={c.name}
               onChange={(e) => updateDraft(i, { name: e.target.value })}
             />
             <input
+              aria-label="Room"
               className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
               placeholder="Room"
               value={c.room}
               onChange={(e) => updateDraft(i, { room: e.target.value })}
             />
+            <input
+              aria-label="Teacher"
+              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+              placeholder="Teacher"
+              value={c.teacher}
+              onChange={(e) => updateDraft(i, { teacher: e.target.value })}
+            />
             <select
+              aria-label="Day"
               className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
               value={c.day_index}
               onChange={(e) => updateDraft(i, { day_index: Number(e.target.value) })}
@@ -594,22 +694,32 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
               ))}
             </select>
             <input
+              aria-label="Start time"
               type="time"
               className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
               value={c.start_time}
               onChange={(e) => updateDraft(i, { start_time: e.target.value })}
             />
-            <div className="flex gap-2">
-              <input
-                type="time"
-                className="flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm"
-                value={c.end_time}
-                onChange={(e) => updateDraft(i, { end_time: e.target.value })}
-              />
+            <input
+              aria-label="End time"
+              type="time"
+              className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+              value={c.end_time}
+              onChange={(e) => updateDraft(i, { end_time: e.target.value })}
+            />
+            <div className="flex gap-1">
+              <button
+                onClick={() => duplicateDraft(i)}
+                className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                aria-label="Duplicate class"
+                title="Duplicate class"
+              >
+                <Copy className="size-4" />
+              </button>
               <button
                 onClick={() => removeDraft(i)}
                 className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
-                aria-label="Remove"
+                aria-label="Remove class"
               >
                 <Trash2 className="size-4" />
               </button>
@@ -624,15 +734,62 @@ function Onboarding({ onSaved }: { onSaved: () => void }) {
         </button>
       </div>
 
-      <div className="mt-8 flex flex-col sm:flex-row gap-2 sm:justify-end">
+      <div className="mt-8 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+        {onCancel && (
+          <button
+            onClick={onCancel}
+            className="rounded-xl border border-border px-6 py-3 font-semibold text-sm hover:bg-muted"
+          >
+            Cancel
+          </button>
+        )}
         <button
           onClick={save}
           disabled={drafts.length === 0}
           className="rounded-xl bg-foreground text-background px-6 py-3 font-extrabold text-sm disabled:opacity-40"
         >
-          Save schedule ({drafts.filter((d) => d.name.trim()).length})
+          {isEdit ? "Save changes" : "Save schedule"} ({drafts.filter((d) => d.name.trim()).length})
         </button>
       </div>
+
+      {isEdit && onDeleted && (
+        <div className="mt-10 border-t border-border pt-5">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+            Danger zone
+          </div>
+          <p className="text-sm text-muted-foreground mt-2 max-w-[52ch]">
+            Deleting the schedule also removes every attendance record on this device. Export a
+            backup first if you want to keep them.
+          </p>
+          {confirmDelete ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  deleteSchedule();
+                  toast.success("Schedule deleted");
+                  onDeleted();
+                }}
+                className="rounded-xl bg-missed px-4 py-2.5 font-bold text-xs uppercase tracking-wider text-white"
+              >
+                Yes, delete everything
+              </button>
+              <button
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-xl border border-border px-4 py-2.5 font-semibold text-xs uppercase tracking-wider hover:bg-muted"
+              >
+                Keep it
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setConfirmDelete(true)}
+              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-missed/40 px-4 py-2.5 font-bold text-xs uppercase tracking-wider text-missed hover:bg-missed/10"
+            >
+              <Trash2 className="size-3.5" /> Delete schedule
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -155,24 +155,79 @@ export type SaveScheduleInput = {
   mode: ScheduleMode;
   cycle_days?: number | null;
   start_date: string;
-  classes: Array<Omit<LocalClass, "id" | "updated_at">>;
+  /** Pass an existing `id` to edit that class; omit it to create a new one. */
+  classes: Array<Omit<LocalClass, "id" | "updated_at"> & { id?: string }>;
 };
 
+function sameClass(existing: LocalClass, draft: Omit<LocalClass, "id" | "updated_at">) {
+  return (
+    existing.name === draft.name &&
+    existing.room === draft.room &&
+    existing.teacher === draft.teacher &&
+    existing.color === draft.color &&
+    existing.day_index === draft.day_index &&
+    existing.start_time === draft.start_time &&
+    existing.end_time === draft.end_time
+  );
+}
+
+/**
+ * Creates the schedule, or edits the one already stored.
+ *
+ * Editing preserves class ids and attendance history: classes that survive keep
+ * their identity (and their timestamp, so a sync does not treat an untouched
+ * class as freshly edited), classes that were removed become tombstones so a
+ * merge cannot resurrect them, and attendance is never touched.
+ */
 export function saveSchedule(input: SaveScheduleInput) {
+  const state = read();
   const stamp = nowISO();
-  const classes = input.classes.map((c) => ({ ...c, id: makeId(), updated_at: stamp }));
+
+  const previous = new Map<string, LocalClass>();
+  for (const record of state.classes) {
+    if (!record.deleted) previous.set(record.id, record);
+  }
+
+  const classes: LocalClass[] = [];
+  const kept = new Set<string>();
+
+  for (const draft of input.classes) {
+    const existing = draft.id ? previous.get(draft.id) : undefined;
+    if (existing) {
+      kept.add(existing.id);
+      classes.push(
+        sameClass(existing, draft)
+          ? existing
+          : { ...existing, ...draft, id: existing.id, updated_at: stamp, deleted: undefined },
+      );
+    } else {
+      classes.push({ ...draft, id: makeId(), updated_at: stamp });
+    }
+  }
+
+  for (const [id, record] of previous) {
+    if (!kept.has(id)) classes.push({ ...record, updated_at: stamp, deleted: true });
+  }
+
+  // Keep older tombstones so a queued merge cannot undo them.
+  for (const record of state.classes) {
+    if (record.deleted) classes.push(record);
+  }
+
   const schedule: LocalSchedule = {
-    id: makeId(),
+    id: state.schedule?.id ?? makeId(),
     mode: input.mode,
     cycle_days: input.mode === "rotating" ? (input.cycle_days ?? 6) : null,
     start_date: input.start_date,
     active: true,
     updated_at: stamp,
   };
-  write({ version: SCHEMA_VERSION, schedule, classes, attendance: [] });
+
+  write({ version: SCHEMA_VERSION, schedule, classes, attendance: state.attendance });
   return { schedule_id: schedule.id };
 }
 
+/** Removes the schedule and every attendance record. Not recoverable. */
 export function deleteSchedule() {
   write(emptyState());
   return { ok: true };
