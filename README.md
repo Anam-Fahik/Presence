@@ -80,20 +80,27 @@ if you configure one; the default build still includes a small SSR entry.
 
 ## Roadmap
 
-Optional cross-device sync is designed but not implemented. It is end-to-end
-encrypted, uses a username and password only, and collects no email address, so
-there is no password recovery — exports are the backup path.
+**Mobile.** A PWA comes first (installable, works offline, no Android toolchain),
+then a Capacitor wrapper for a real APK. The full task list, including the one
+blocker — the build currently emits no `index.html` — is in
+[`docs/mobile-plan.md`](docs/mobile-plan.md).
+
+**Sync.** Optional cross-device sync is designed but not implemented. It is
+end-to-end encrypted, uses a username and password only, and collects no email
+address, so there is no password recovery — exports are the backup path.
 
 | Document                                       | Contents                                          |
 | ---------------------------------------------- | ------------------------------------------------- |
 | [`docs/sync-spec.md`](docs/sync-spec.md)       | Threat model, key hierarchy, schema, merge policy |
 | [`docs/api-contract.md`](docs/api-contract.md) | Endpoint shapes, status codes, rate limits        |
+| [`docs/mobile-plan.md`](docs/mobile-plan.md)   | PWA then Capacitor, with acceptance criteria      |
 | [`db/schema.sql`](db/schema.sql)               | Postgres tables, ready to apply                   |
 | [`.env.example`](.env.example)                 | The one environment variable sync would need      |
 
 Phase 0 (schema v2 plus export/import) has shipped. Phase 1 (auth and vault
-endpoints) is specified and awaiting implementation. The app itself still needs
-no database and no environment variables.
+endpoints) is written but parked in [`attic/sync-server/`](attic/sync-server/) —
+it is not built or deployed. The app itself still needs no database and no
+environment variables.
 
 ## Tech stack
 
