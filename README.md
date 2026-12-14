@@ -14,6 +14,7 @@ No accounts, no backend, no API keys, no data leaves the device.
 - Export and import JSON backups
 - Light/dark mode
 - Data survives refreshes via `localStorage`
+- Installs to a phone home screen and works with the network off
 
 ## Data and privacy
 
@@ -41,6 +42,26 @@ The database icon in the header opens **Backup and restore**:
 A backup is the only recovery path. There is no account system, so a lost
 backup is a lost record.
 
+## Install on a phone
+
+Open the deployed site in Chrome on Android or Safari on iOS and choose
+**Add to Home screen**. It launches full screen, keeps its own icon, and works
+without a connection once it has loaded once.
+
+The offline copy is a service worker (`public/sw.js`). It caches the app shell
+and the current bundle on first visit, serves them when the network is gone, and
+asks you to reload when a new version is waiting. The manifest
+(`public/manifest.webmanifest`) and the icons in `public/icons/` control the
+name, colours and home-screen icon.
+
+To try it locally, install from a production build rather than `npm run dev` -
+the worker is disabled in development:
+
+```bash
+npm run build
+npm run preview
+```
+
 ## Getting started
 
 Requires a recent Node.js LTS (22+) and npm.
@@ -54,17 +75,15 @@ Open the URL printed by Vite.
 
 ## Scripts
 
-| Command            | What it does                             |
-| ------------------ | ---------------------------------------- |
-| `npm run dev`      | Start the development server             |
-| `npm run build`    | Build for production                     |
-| `npm run preview`  | Preview the production build             |
-| `npm run lint`     | Run ESLint                               |
-| `npm run format`   | Format with Prettier                     |
-| `npm run db:apply` | Create the sync tables in `DATABASE_URL` |
+| Command           | What it does                 |
+| ----------------- | ---------------------------- |
+| `npm run dev`     | Start the development server |
+| `npm run build`   | Build for production         |
+| `npm run preview` | Preview the production build |
+| `npm run lint`    | Run ESLint                   |
+| `npm run format`  | Format with Prettier         |
 
-No environment variables are required by the app today. `.env.example` lists the
-one cross-device sync would add; leave it empty until that ships.
+No environment variables and no database are needed.
 
 ## Deployment
 
@@ -75,32 +94,18 @@ Set `NITRO_PRESET` to target a host explicitly.
 
 Use Node.js 22.x or 24.x. Vite 8 requires at least 20.19, or 22.12 and above.
 
-Because this app has no server-side data, a static/SPA export is also possible
+Because this app keeps no server-side data, a static/SPA export is also possible
 if you configure one; the default build still includes a small SSR entry.
 
 ## Roadmap
 
-**Mobile.** A PWA comes first (installable, works offline, no Android toolchain),
-then a Capacitor wrapper for a real APK. The full task list, including the one
-blocker — the build currently emits no `index.html` — is in
-[`docs/mobile-plan.md`](docs/mobile-plan.md).
+The web app is finished. The only remaining work is packaging it as an Android
+APK with Capacitor, which is documented step by step in
+[`docs/mobile-plan.md`](docs/mobile-plan.md) — including the one blocker (the
+build emits no static `index.html` yet) and the WebView issues to fix.
 
-**Sync.** Optional cross-device sync is designed but not implemented. It is
-end-to-end encrypted, uses a username and password only, and collects no email
-address, so there is no password recovery — exports are the backup path.
-
-| Document                                       | Contents                                          |
-| ---------------------------------------------- | ------------------------------------------------- |
-| [`docs/sync-spec.md`](docs/sync-spec.md)       | Threat model, key hierarchy, schema, merge policy |
-| [`docs/api-contract.md`](docs/api-contract.md) | Endpoint shapes, status codes, rate limits        |
-| [`docs/mobile-plan.md`](docs/mobile-plan.md)   | PWA then Capacitor, with acceptance criteria      |
-| [`db/schema.sql`](db/schema.sql)               | Postgres tables, ready to apply                   |
-| [`.env.example`](.env.example)                 | The one environment variable sync would need      |
-
-Phase 0 (schema v2 plus export/import) has shipped. Phase 1 (auth and vault
-endpoints) is written but parked in [`attic/sync-server/`](attic/sync-server/) —
-it is not built or deployed. The app itself still needs no database and no
-environment variables.
+There is no account system and none is planned: data stays on the device, and
+JSON exports are the way to move it or back it up.
 
 ## Tech stack
 

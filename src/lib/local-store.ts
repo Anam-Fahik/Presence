@@ -175,7 +175,7 @@ function sameClass(existing: LocalClass, draft: Omit<LocalClass, "id" | "updated
  * Creates the schedule, or edits the one already stored.
  *
  * Editing preserves class ids and attendance history: classes that survive keep
- * their identity (and their timestamp, so a sync does not treat an untouched
+ * their identity (and their timestamp, so a merge does not treat an untouched
  * class as freshly edited), classes that were removed become tombstones so a
  * merge cannot resurrect them, and attendance is never touched.
  */
@@ -209,7 +209,7 @@ export function saveSchedule(input: SaveScheduleInput) {
     if (!kept.has(id)) classes.push({ ...record, updated_at: stamp, deleted: true });
   }
 
-  // Keep older tombstones so a queued merge cannot undo them.
+  // Keep older tombstones so a later merge with an older backup cannot undo them.
   for (const record of state.classes) {
     if (record.deleted) classes.push(record);
   }
@@ -247,8 +247,8 @@ export function setAttendance(input: {
     (a) => a.class_id === input.class_id && a.date === input.date,
   );
   if (input.status === null) {
-    // Tombstone rather than remove: a plain delete would be undone by any
-    // merge with another copy that still has the record.
+    // Tombstone rather than remove: a plain delete would be undone by merging
+    // with a backup that still has the record.
     if (idx >= 0) {
       state.attendance[idx] = {
         ...state.attendance[idx],

@@ -37,6 +37,7 @@ import {
   type ExportPayload,
   type ImportMode,
 } from "@/lib/local-store";
+import { applyThemeColor } from "@/lib/pwa";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -100,6 +101,7 @@ function AppPage() {
     const next = !darkState;
     setDarkState(next);
     document.documentElement.classList.toggle("dark", next);
+    applyThemeColor(next);
     try {
       localStorage.setItem("presence-theme", next ? "dark" : "light");
     } catch {
@@ -120,7 +122,7 @@ function AppPage() {
   const showEditor = !hasSchedule || editing;
 
   return (
-    <div className="min-h-screen bg-background text-foreground font-sans pb-32">
+    <div className="min-h-dvh bg-background text-foreground font-sans pb-[calc(8rem+env(safe-area-inset-bottom))]">
       <TopNav
         dark={darkState}
         onToggleDark={toggleDark}
@@ -128,7 +130,7 @@ function AppPage() {
         onEditSchedule={hasSchedule && !editing ? () => setEditing(true) : undefined}
       />
 
-      <main className="max-w-3xl mx-auto px-4 py-8">
+      <main className="max-w-3xl mx-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] py-8">
         {showEditor ? (
           <ScheduleEditor
             schedule={active?.schedule ?? null}
@@ -180,8 +182,8 @@ function TopNav({
   onEditSchedule?: () => void;
 }) {
   return (
-    <nav className="sticky top-0 z-40 bg-background/80 backdrop-blur-md border-b border-border">
-      <div className="max-w-3xl mx-auto px-4 h-14 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+    <nav className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] bg-background/80 backdrop-blur-md border-b border-border">
+      <div className="max-w-3xl mx-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] h-14 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <div className="size-8 bg-foreground rounded-md grid place-items-center shrink-0">
             <CalendarCheck2 className="size-4 text-background" />
@@ -197,7 +199,7 @@ function TopNav({
               onClick={onEditSchedule}
               aria-label="Edit schedule"
               title="Edit schedule"
-              className="size-9 grid place-items-center rounded-full hover:bg-muted transition-colors"
+              className="size-10 grid place-items-center rounded-full hover:bg-muted transition-colors"
             >
               <Pencil className="size-4" />
             </button>
@@ -205,14 +207,14 @@ function TopNav({
           <button
             onClick={onOpenData}
             aria-label="Data and backups"
-            className="size-9 grid place-items-center rounded-full hover:bg-muted transition-colors"
+            className="size-10 grid place-items-center rounded-full hover:bg-muted transition-colors"
           >
             <Database className="size-4" />
           </button>
           <button
             onClick={onToggleDark}
             aria-label="Toggle dark mode"
-            className="size-9 grid place-items-center rounded-full hover:bg-muted transition-colors"
+            className="size-10 grid place-items-center rounded-full hover:bg-muted transition-colors"
           >
             {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
@@ -299,20 +301,20 @@ function TodayView({
       <div className="flex items-center justify-between mb-6">
         <button
           onClick={() => setDate(new Date(date.getTime() - 86400000))}
-          className="size-9 grid place-items-center rounded-full border border-border hover:bg-muted"
+          className="size-10 grid place-items-center rounded-full border border-border hover:bg-muted"
           aria-label="Previous day"
         >
           <ChevronLeft className="size-4" />
         </button>
         <button
           onClick={() => setDate(new Date())}
-          className="text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground"
+          className="px-5 py-2.5 rounded-lg text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground hover:bg-muted"
         >
           Today
         </button>
         <button
           onClick={() => setDate(new Date(date.getTime() + 86400000))}
-          className="size-9 grid place-items-center rounded-full border border-border hover:bg-muted"
+          className="size-10 grid place-items-center rounded-full border border-border hover:bg-muted"
           aria-label="Next day"
         >
           <ChevronRight className="size-4" />
@@ -325,7 +327,7 @@ function TodayView({
           <p className="text-sm text-muted-foreground mt-1">Enjoy the break.</p>
           <button
             onClick={onEdit}
-            className="mt-6 text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+            className="mt-6 px-2 py-2 text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
           >
             <Settings2 className="size-3" /> Edit schedule
           </button>
@@ -376,7 +378,7 @@ function TodayView({
       )}
 
       {todaysClasses.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-background via-background/95 to-transparent z-30">
+        <div className="fixed bottom-0 left-0 right-0 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-background via-background/95 to-transparent z-30">
           <div className="max-w-3xl mx-auto grid grid-cols-2 gap-3">
             <button
               disabled={markMut.isPending}
@@ -443,7 +445,7 @@ function StatusPills({
           <button
             key={i.key}
             onClick={() => onSelect(i.key)}
-            className={`py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-colors ${
+            className={`py-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border transition-colors ${
               active ? activeCls : "border-border text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -725,7 +727,7 @@ function ScheduleEditor({
                   onClick={() => addToDay(day)}
                   aria-label={`Add a class on ${dayLabel(day)}`}
                   title="Add class"
-                  className="size-9 shrink-0 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                  className="size-10 shrink-0 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
                 >
                   <Plus className="size-4" />
                 </button>
@@ -793,7 +795,7 @@ function ScheduleEditor({
                       <div className="flex gap-1">
                         <button
                           onClick={() => duplicateDraft(i)}
-                          className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                          className="size-10 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
                           aria-label="Duplicate class"
                           title="Duplicate class"
                         >
@@ -801,7 +803,7 @@ function ScheduleEditor({
                         </button>
                         <button
                           onClick={() => removeDraft(i)}
-                          className="size-9 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                          className="size-10 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
                           aria-label="Remove class"
                           title="Remove class"
                         >
@@ -946,7 +948,7 @@ function DataSheet({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18 }}
         onClick={(event) => event.stopPropagation()}
-        className="w-full sm:max-w-md bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 shadow-xl"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>

@@ -79,4 +79,28 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    /* dvh follows the browser chrome on mobile, so the layout never overflows. */
+    min-height: 100dvh;
+    /* Installed as an app, a rubber-band scroll shows blank space above the page. */
+    overscroll-behavior-y: none;
+  }
+  button,
+  a,
+  [role="button"] {
+    /* Removes the grey flash, and the 300ms double-tap zoom delay. */
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  /* iOS zooms the whole page when a focused field is smaller than 16px. */
+  @media (max-width: 640px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
 }
