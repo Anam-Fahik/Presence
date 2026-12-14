@@ -10,7 +10,8 @@ No accounts, no backend, no API keys, no data leaves the device.
 - Add classes manually with room and teacher details
 - Per-day attendance: attended, missed, cancelled
 - Mark-all present/absent shortcuts
-- Day navigation with a pinned week strip and a daily attendance percentage
+- Day navigation with a pinned week strip and a daily attendance percentage;
+  cancelled classes are excluded from that percentage
 - Export and import JSON backups
 - Light/dark mode
 - Data survives refreshes via `localStorage`
@@ -30,14 +31,26 @@ Everything is stored under the `presence.data.v1` key in the browser's
 Records written under schema version 1 are migrated automatically the first
 time they are read; nothing is lost and no action is required.
 
+## Settings
+
+The gear icon in the header opens **Settings**.
+
+**Default status** decides what a class you have not marked yet counts as in the
+daily percentage:
+
+- **Absent** (the default) — it counts against you until you mark it.
+- **Present** — you are assumed to have attended unless you say otherwise.
+- **Ignore** — left out of the count until it is marked.
+
+Cancelled classes are never counted, whichever option is chosen. The setting is
+stored on this device and is not part of a backup.
+
 ## Backups
 
-The database icon in the header opens **Backup and restore**:
-
-- **Export backup** downloads the full state as `presence-YYYY-MM-DD.json`.
-- **Import backup** validates the file, then offers **Merge** (keeps the newest
-  version of each record, matched by id and date) or **Replace** (overwrites
-  everything).
+**Export backup** downloads the full state as `presence-YYYY-MM-DD.json`.
+**Import backup** validates the file, then offers **Merge** (keeps the newest
+version of each record, matched by id and date) or **Replace** (overwrites
+everything).
 
 A backup is the only recovery path. There is no account system, so a lost
 backup is a lost record.
@@ -55,12 +68,9 @@ asks you to reload when a new version is waiting. The manifest
 name, colours and home-screen icon.
 
 To try it locally, install from a production build rather than `npm run dev` -
-the worker is disabled in development:
-
-```bash
-npm run build
-npm run preview
-```
+the worker is disabled in development. This project builds with the Vercel
+preset (`.vercel/output`), which `npm run preview` cannot serve, so check offline
+behaviour against a deployed build.
 
 ## Getting started
 

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   CalendarCheck2,
   Check,
+  Coffee,
   Minus,
   Moon,
   Sun,
@@ -17,10 +18,10 @@ import {
   Settings2,
   Pencil,
   Copy,
-  Database,
   Download,
   Upload,
   X,
+  Settings,
 } from "lucide-react";
 
 import {
@@ -40,6 +41,12 @@ import {
   type ImportMode,
 } from "@/lib/local-store";
 import { applyThemeColor } from "@/lib/pwa";
+import {
+  DEFAULT_STATUS_OPTIONS,
+  readDefaultStatus,
+  writeDefaultStatus,
+  type DefaultStatus,
+} from "@/lib/prefs";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -55,6 +62,18 @@ const WEEK_DAYS_FULL = [
   "Friday",
   "Saturday",
   "Sunday",
+];
+
+/** Shown on a day with nothing timetabled. Picked by date, so it holds still. */
+const EMPTY_DAY_QUIPS = [
+  { title: "No classes", note: "The timetable has nothing to say today." },
+  { title: "Nothing scheduled", note: "A rare and beautiful sight." },
+  { title: "Day off", note: "No lectures, no labs, no early starts." },
+  { title: "Blank slate", note: "Spend it on something better than a lecture." },
+  { title: "Empty day", note: "The only thing due today is nothing." },
+  { title: "Free day", note: "Suspiciously peaceful, isn't it." },
+  { title: "Quiet one", note: "No room numbers, no clock-watching." },
+  { title: "Nothing on", note: "Sleep in. The building can wait." },
 ];
 
 type ClassRow = LocalClass;
@@ -101,6 +120,12 @@ function AppPage() {
   const [darkState, setDarkState] = useState(dark);
   const [dataOpen, setDataOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [defaultStatus, setDefaultStatus] = useState<DefaultStatus>(readDefaultStatus);
+
+  const changeDefaultStatus = (value: DefaultStatus) => {
+    setDefaultStatus(value);
+    writeDefaultStatus(value);
+  };
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -175,6 +200,7 @@ function AppPage() {
           <TodayView
             schedule={active.schedule}
             classes={active.classes}
+            defaultStatus={defaultStatus}
             onEdit={() => setEditing(true)}
           />
         ) : null}
@@ -184,6 +210,8 @@ function AppPage() {
         open={dataOpen}
         onClose={() => setDataOpen(false)}
         onApplied={() => qc.invalidateQueries()}
+        defaultStatus={defaultStatus}
+        onDefaultStatusChange={changeDefaultStatus}
       />
     </div>
   );
@@ -225,10 +253,11 @@ function TopNav({
           )}
           <button
             onClick={onOpenData}
-            aria-label="Data and backups"
+            aria-label="Settings and backups"
+            title="Settings and backups"
             className="size-11 grid place-items-center rounded-full hover:bg-muted transition-colors"
           >
-            <Database className="size-4" />
+            <Settings className="size-4" />
           </button>
           <button
             onClick={onToggleDark}
@@ -246,10 +275,12 @@ function TopNav({
 function TodayView({
   schedule,
   classes,
+  defaultStatus,
   onEdit,
 }: {
   schedule: Schedule;
   classes: ClassRow[];
+  defaultStatus: DefaultStatus;
   onEdit: () => void;
 }) {
   const qc = useQueryClient();
@@ -299,9 +330,25 @@ function TodayView({
     day: "numeric",
   });
 
-  const attended = todaysClasses.filter((c) => statusMap.get(c.id) === "attended").length;
-  const total = todaysClasses.length;
-  const pct = total ? Math.round((attended / total) * 100) : 0;
+  // A cancelled class did not take place, so it is not an absence: leave it out
+  // of the count entirely. Anything unmarked takes the default from Settings,
+  // which is how a user who assumes attendance can stop being punished for a
+  // class they have not got to yet.
+  const statusOf = (classId: string): "attended" | "missed" | "cancelled" | undefined => {
+    const marked = statusMap.get(classId);
+    if (marked) return marked;
+    if (defaultStatus === "present") return "attended";
+    if (defaultStatus === "absent") return "missed";
+    return undefined;
+  };
+
+  const held = todaysClasses.filter((c) => {
+    const status = statusOf(c.id);
+    return status !== undefined && status !== "cancelled";
+  });
+  const attended = held.filter((c) => statusOf(c.id) === "attended").length;
+  const pct = held.length ? Math.round((attended / held.length) * 100) : null;
+  const quip = EMPTY_DAY_QUIPS[dayNumber(date) % EMPTY_DAY_QUIPS.length];
 
   return (
     <>
@@ -314,9 +361,16 @@ function TodayView({
             {dateNice}
           </h1>
         </div>
-        <div className="shrink-0 rounded-2xl border border-border bg-surface px-3.5 py-2 text-center">
-          <div className="text-xl font-extrabold leading-none text-primary font-mono">{pct}%</div>
-          <div className="text-[10px] font-mono text-muted-foreground uppercase mt-1">present</div>
+        <div
+          aria-live="polite"
+          className="shrink-0 rounded-2xl border border-border bg-surface px-3.5 py-2 text-center"
+        >
+          <div className="text-xl font-extrabold leading-none text-primary font-mono">
+            {pct === null ? "—" : `${pct}%`}
+          </div>
+          <div className="text-[10px] font-mono text-muted-foreground uppercase mt-1">
+            {pct === null ? "no classes" : "present"}
+          </div>
         </div>
       </div>
 
@@ -389,9 +443,12 @@ function TodayView({
       </div>
 
       {todaysClasses.length === 0 ? (
-        <div className="border border-dashed border-border rounded-2xl py-14 text-center">
-          <p className="font-semibold">No classes on this day</p>
-          <p className="text-sm text-muted-foreground mt-1">Enjoy the break.</p>
+        <div className="border border-dashed border-border rounded-2xl py-12 px-6 text-center">
+          <div className="mx-auto size-11 rounded-full bg-muted grid place-items-center">
+            <Coffee className="size-5 text-muted-foreground" />
+          </div>
+          <p className="font-bold text-[15px] mt-3">{quip.title}</p>
+          <p className="text-sm text-muted-foreground mt-1 max-w-[32ch] mx-auto">{quip.note}</p>
           <button
             onClick={onEdit}
             className="mt-6 inline-flex items-center gap-2 rounded-xl bg-foreground px-5 h-11 font-bold text-sm text-background active:scale-95 transition-transform"
@@ -978,10 +1035,14 @@ function DataSheet({
   open,
   onClose,
   onApplied,
+  defaultStatus,
+  onDefaultStatusChange,
 }: {
   open: boolean;
   onClose: () => void;
   onApplied: () => void;
+  defaultStatus: DefaultStatus;
+  onDefaultStatusChange: (value: DefaultStatus) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -1079,10 +1140,10 @@ function DataSheet({
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
-              Your data
+              Presence
             </div>
             <h2 id="data-sheet-title" className="text-xl font-extrabold tracking-tight mt-1">
-              Backup and restore
+              Settings
             </h2>
           </div>
           <button
@@ -1094,34 +1155,75 @@ function DataSheet({
           </button>
         </div>
 
-        <p className="text-sm text-muted-foreground mt-3">
-          Everything stays in this browser. Download a backup before clearing site data or moving to
-          another device.
-        </p>
+        <div className="mt-5">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+            Default status
+          </div>
+          <p className="text-sm text-muted-foreground mt-2">
+            A class you have not marked yet counts as this in the daily percentage.
+          </p>
+          <div
+            role="radiogroup"
+            aria-label="Default status for classes you have not marked"
+            className="mt-3 grid grid-cols-3 gap-2"
+          >
+            {DEFAULT_STATUS_OPTIONS.map((option) => {
+              const active = defaultStatus === option.value;
+              return (
+                <button
+                  key={option.value}
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onDefaultStatusChange(option.value)}
+                  className={`h-11 rounded-xl border text-[11px] font-bold uppercase tracking-wider transition-all active:scale-95 ${
+                    active
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-2">
+            Cancelled classes are never counted, whichever option you pick.
+          </p>
+        </div>
 
-        <div className="mt-5 space-y-2">
-          <button
-            onClick={backup}
-            className="w-full flex items-center justify-center gap-2 h-12 rounded-xl bg-foreground text-background font-extrabold text-sm active:scale-[0.98] transition-transform"
-          >
-            <Download className="size-4" /> Export backup
-          </button>
-          <button
-            onClick={() => fileRef.current?.click()}
-            className="w-full flex items-center justify-center gap-2 h-12 rounded-xl border border-border font-semibold text-sm hover:bg-muted active:scale-[0.98] transition-transform"
-          >
-            <Upload className="size-4" /> Import backup
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(event) => {
-              void readFile(event.target.files?.[0]);
-              event.target.value = "";
-            }}
-          />
+        <div className="mt-6 border-t border-border pt-5">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+            Backup and restore
+          </div>
+          <p className="text-sm text-muted-foreground mt-2">
+            Everything stays in this browser. Download a backup before clearing site data or moving
+            to another device.
+          </p>
+
+          <div className="mt-4 space-y-2">
+            <button
+              onClick={backup}
+              className="w-full flex items-center justify-center gap-2 h-12 rounded-xl bg-foreground text-background font-extrabold text-sm active:scale-[0.98] transition-transform"
+            >
+              <Download className="size-4" /> Export backup
+            </button>
+            <button
+              onClick={() => fileRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2 h-12 rounded-xl border border-border font-semibold text-sm hover:bg-muted active:scale-[0.98] transition-transform"
+            >
+              <Upload className="size-4" /> Import backup
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                void readFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+          </div>
         </div>
 
         {counts && (
