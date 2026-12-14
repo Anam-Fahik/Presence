@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import {
   CalendarCheck2,
+  Check,
+  Minus,
   Moon,
   Sun,
   Plus,
@@ -122,7 +124,13 @@ function AppPage() {
   const showEditor = !hasSchedule || editing;
 
   return (
-    <div className="min-h-dvh bg-background text-foreground font-sans pb-[calc(8rem+env(safe-area-inset-bottom))]">
+    <div
+      className={`min-h-dvh bg-background text-foreground font-sans ${
+        showEditor
+          ? "pb-[calc(2rem+env(safe-area-inset-bottom))]"
+          : "pb-[calc(8rem+env(safe-area-inset-bottom))]"
+      }`}
+    >
       <TopNav
         dark={darkState}
         onToggleDark={toggleDark}
@@ -183,7 +191,7 @@ function TopNav({
 }) {
   return (
     <nav className="sticky top-0 z-40 pt-[env(safe-area-inset-top)] bg-background/80 backdrop-blur-md border-b border-border">
-      <div className="max-w-3xl mx-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] h-14 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+      <div className="max-w-3xl mx-auto pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] h-16 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <div className="size-8 bg-foreground rounded-md grid place-items-center shrink-0">
             <CalendarCheck2 className="size-4 text-background" />
@@ -199,7 +207,7 @@ function TopNav({
               onClick={onEditSchedule}
               aria-label="Edit schedule"
               title="Edit schedule"
-              className="size-10 grid place-items-center rounded-full hover:bg-muted transition-colors"
+              className="size-11 grid place-items-center rounded-full hover:bg-muted transition-colors"
             >
               <Pencil className="size-4" />
             </button>
@@ -207,14 +215,14 @@ function TopNav({
           <button
             onClick={onOpenData}
             aria-label="Data and backups"
-            className="size-10 grid place-items-center rounded-full hover:bg-muted transition-colors"
+            className="size-11 grid place-items-center rounded-full hover:bg-muted transition-colors"
           >
             <Database className="size-4" />
           </button>
           <button
             onClick={onToggleDark}
             aria-label="Toggle dark mode"
-            className="size-10 grid place-items-center rounded-full hover:bg-muted transition-colors"
+            className="size-11 grid place-items-center rounded-full hover:bg-muted transition-colors"
           >
             {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
@@ -237,6 +245,7 @@ function TodayView({
   const [date, setDate] = useState(new Date());
   const iso = todayISO(date);
   const dIdx = dayIndexFor(schedule, date);
+  const dayCount = schedule.mode === "weekly" ? 7 : (schedule.cycle_days ?? 6);
 
   const todaysClasses = useMemo(
     () =>
@@ -285,51 +294,98 @@ function TodayView({
 
   return (
     <>
-      <div className="flex items-end justify-between mb-6">
+      <div className="flex items-end justify-between gap-3 mb-4">
         <div className="min-w-0">
-          <div className="text-xs font-mono text-muted-foreground uppercase tracking-widest">
+          <div className="text-[11px] font-mono text-muted-foreground uppercase tracking-widest">
             {schedule.mode === "weekly" ? "Weekly" : "Rotating"} · {label}
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight truncate">{dateNice}</h1>
+          <h1 className="text-[26px] leading-tight font-extrabold tracking-tight truncate">
+            {dateNice}
+          </h1>
         </div>
-        <div className="text-right shrink-0 ml-2">
-          <div className="text-2xl font-extrabold text-primary">{pct}%</div>
-          <div className="text-[10px] font-mono text-muted-foreground uppercase">today</div>
+        <div className="shrink-0 rounded-2xl border border-border bg-surface px-3.5 py-2 text-center">
+          <div className="text-xl font-extrabold leading-none text-primary font-mono">{pct}%</div>
+          <div className="text-[10px] font-mono text-muted-foreground uppercase mt-1">present</div>
         </div>
       </div>
 
-      <div className="flex items-center justify-between mb-6">
-        <button
-          onClick={() => setDate(new Date(date.getTime() - 86400000))}
-          className="size-10 grid place-items-center rounded-full border border-border hover:bg-muted"
-          aria-label="Previous day"
+      {/* Pinned: the day switcher is the most used control, and a week strip
+          saves repeated arrow taps. */}
+      <div className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-30 -mt-1 pt-1 pb-3 bg-background space-y-1.5">
+        <div
+          className={
+            schedule.mode === "weekly"
+              ? "grid grid-cols-7 gap-1.5"
+              : "flex gap-1.5 overflow-x-auto pb-0.5"
+          }
         >
-          <ChevronLeft className="size-4" />
-        </button>
-        <button
-          onClick={() => setDate(new Date())}
-          className="px-5 py-2.5 rounded-lg text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground hover:bg-muted"
-        >
-          Today
-        </button>
-        <button
-          onClick={() => setDate(new Date(date.getTime() + 86400000))}
-          className="size-10 grid place-items-center rounded-full border border-border hover:bg-muted"
-          aria-label="Next day"
-        >
-          <ChevronRight className="size-4" />
-        </button>
+          {Array.from({ length: dayCount }, (_, i) => {
+            const offset = i - dIdx;
+            const dayDate = new Date(date.getTime() + offset * 86400000);
+            const active = offset === 0;
+            const label = schedule.mode === "weekly" ? WEEK_DAYS[i].slice(0, 3) : `Day ${i + 1}`;
+            return (
+              <button
+                key={i}
+                onClick={() => setDate(dayDate)}
+                aria-current={active ? "date" : undefined}
+                aria-label={
+                  schedule.mode === "weekly"
+                    ? `${WEEK_DAYS_FULL[i]} ${dayDate.getDate()}`
+                    : `Day ${i + 1} of the cycle`
+                }
+                className={`h-12 shrink-0 rounded-xl flex flex-col items-center justify-center gap-0.5 border transition-all active:scale-95 ${
+                  schedule.mode === "weekly" ? "min-w-0" : "w-14"
+                } ${
+                  active
+                    ? "bg-foreground text-background border-foreground shadow-sm"
+                    : "bg-surface border-border text-muted-foreground"
+                }`}
+              >
+                <span className="text-[9px] font-mono uppercase tracking-wide opacity-70 leading-none">
+                  {label}
+                </span>
+                <span className="text-sm font-extrabold leading-none">
+                  {schedule.mode === "weekly" ? dayDate.getDate() : i + 1}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setDate(new Date(date.getTime() - dayCount * 86400000))}
+            aria-label={schedule.mode === "weekly" ? "Previous week" : "Previous cycle"}
+            className="size-11 shrink-0 grid place-items-center rounded-xl bg-surface border border-border text-muted-foreground active:scale-90 transition-transform"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <button
+            onClick={() => setDate(new Date())}
+            className="flex-1 h-11 rounded-xl bg-surface border border-border text-[10px] font-mono font-semibold uppercase tracking-widest text-muted-foreground active:scale-[0.98] transition-transform"
+          >
+            Today
+          </button>
+          <button
+            onClick={() => setDate(new Date(date.getTime() + dayCount * 86400000))}
+            aria-label={schedule.mode === "weekly" ? "Next week" : "Next cycle"}
+            className="size-11 shrink-0 grid place-items-center rounded-xl bg-surface border border-border text-muted-foreground active:scale-90 transition-transform"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+        </div>
       </div>
 
       {todaysClasses.length === 0 ? (
-        <div className="border border-dashed border-border rounded-2xl py-16 text-center">
+        <div className="border border-dashed border-border rounded-2xl py-14 text-center">
           <p className="font-semibold">No classes on this day</p>
           <p className="text-sm text-muted-foreground mt-1">Enjoy the break.</p>
           <button
             onClick={onEdit}
-            className="mt-6 px-2 py-2 text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-foreground px-5 h-11 font-bold text-sm text-background active:scale-95 transition-transform"
           >
-            <Settings2 className="size-3" /> Edit schedule
+            <Settings2 className="size-4" /> Edit schedule
           </button>
         </div>
       ) : (
@@ -342,23 +398,24 @@ function TodayView({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="p-4 bg-surface border border-border rounded-xl"
+                className="p-4 bg-surface border border-border rounded-2xl"
               >
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:items-center sm:justify-between gap-4">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div className="mt-0.5 shrink-0 font-mono text-[11px] font-bold text-muted-foreground w-14 leading-tight">
+                <div className="flex items-start gap-3">
+                  <div className="shrink-0 rounded-lg bg-muted px-2.5 py-1.5 text-center">
+                    <div className="font-mono text-xs font-bold leading-none">
                       {c.start_time.slice(0, 5)}
-                      <br />
-                      <span className="text-muted-foreground/60">{c.end_time.slice(0, 5)}</span>
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-bold truncate">{c.name}</h3>
-                      {(c.room || c.teacher) && (
-                        <p className="text-xs font-mono text-muted-foreground uppercase truncate">
-                          {[c.room, c.teacher].filter(Boolean).join(" • ")}
-                        </p>
-                      )}
+                    <div className="font-mono text-[10px] text-muted-foreground leading-none mt-1">
+                      {c.end_time.slice(0, 5)}
                     </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-bold text-[15px] leading-snug truncate">{c.name}</h3>
+                    {(c.room || c.teacher) && (
+                      <p className="text-xs font-mono text-muted-foreground uppercase truncate mt-1">
+                        {[c.room, c.teacher].filter(Boolean).join(" • ")}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <StatusPills
@@ -378,7 +435,7 @@ function TodayView({
       )}
 
       {todaysClasses.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-background via-background/95 to-transparent z-30">
+        <div className="fixed bottom-0 left-0 right-0 px-4 pt-6 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-background via-background/95 to-transparent z-30">
           <div className="max-w-3xl mx-auto grid grid-cols-2 gap-3">
             <button
               disabled={markMut.isPending}
@@ -389,12 +446,14 @@ function TodayView({
                   status: "attended",
                 })
               }
-              className="py-4 bg-foreground text-background rounded-xl active:scale-[0.98] transition-transform shadow-lg font-extrabold text-sm"
+              className="h-16 bg-foreground text-background rounded-2xl active:scale-[0.97] transition-transform shadow-lg font-extrabold text-sm flex flex-col items-center justify-center gap-1 disabled:opacity-60"
             >
-              <div className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-60">
+              <span className="text-[9px] font-mono uppercase tracking-[0.2em] opacity-60">
                 Mark all
-              </div>
-              PRESENT
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Check className="size-4" strokeWidth={3} /> PRESENT
+              </span>
             </button>
             <button
               disabled={markMut.isPending}
@@ -405,12 +464,14 @@ function TodayView({
                   status: "missed",
                 })
               }
-              className="py-4 bg-surface border border-border text-foreground rounded-xl active:scale-[0.98] transition-transform shadow-lg font-extrabold text-sm"
+              className="h-16 bg-surface border border-border text-foreground rounded-2xl active:scale-[0.97] transition-transform shadow-lg font-extrabold text-sm flex flex-col items-center justify-center gap-1 disabled:opacity-60"
             >
-              <div className="text-[10px] font-mono uppercase tracking-[0.2em] opacity-40">
+              <span className="text-[9px] font-mono uppercase tracking-[0.2em] opacity-40">
                 Mark all
-              </div>
-              ABSENT
+              </span>
+              <span className="flex items-center gap-1.5">
+                <X className="size-4" strokeWidth={3} /> ABSENT
+              </span>
             </button>
           </div>
         </div>
@@ -426,30 +487,36 @@ function StatusPills({
   status?: "attended" | "missed" | "cancelled";
   onSelect: (s: "attended" | "missed" | "cancelled") => void;
 }) {
-  const items: { key: "attended" | "missed" | "cancelled"; label: string }[] = [
-    { key: "attended", label: "Attended" },
-    { key: "missed", label: "Missed" },
-    { key: "cancelled", label: "Cancelled" },
+  const items: {
+    key: "attended" | "missed" | "cancelled";
+    label: string;
+    Icon: typeof Check;
+  }[] = [
+    { key: "attended", label: "Present", Icon: Check },
+    { key: "missed", label: "Absent", Icon: X },
+    { key: "cancelled", label: "Cancelled", Icon: Minus },
   ];
   return (
     <div className="mt-3 grid grid-cols-3 gap-2">
-      {items.map((i) => {
-        const active = status === i.key;
+      {items.map(({ key, label, Icon }) => {
+        const active = status === key;
         const activeCls =
-          i.key === "attended"
-            ? "border-attended bg-attended/10 text-attended ring-2 ring-attended/20"
-            : i.key === "missed"
-              ? "border-missed bg-missed/10 text-missed ring-2 ring-missed/20"
-              : "border-cancelled bg-cancelled/10 text-cancelled ring-2 ring-cancelled/20";
+          key === "attended"
+            ? "border-attended bg-attended/15 text-attended ring-2 ring-attended/25"
+            : key === "missed"
+              ? "border-missed bg-missed/15 text-missed ring-2 ring-missed/25"
+              : "border-cancelled bg-cancelled/15 text-cancelled ring-2 ring-cancelled/30";
         return (
           <button
-            key={i.key}
-            onClick={() => onSelect(i.key)}
-            className={`py-2.5 rounded-lg text-[11px] font-bold uppercase tracking-wider border transition-colors ${
-              active ? activeCls : "border-border text-muted-foreground hover:text-foreground"
+            key={key}
+            onClick={() => onSelect(key)}
+            aria-pressed={active}
+            className={`h-11 rounded-xl flex items-center justify-center gap-1.5 border text-[11px] font-bold uppercase tracking-wider transition-all active:scale-95 ${
+              active ? activeCls : "border-border text-muted-foreground active:bg-muted"
             }`}
           >
-            {i.label}
+            <Icon className="size-3.5 shrink-0" strokeWidth={3} />
+            <span className="truncate">{label}</span>
           </button>
         );
       })}
@@ -676,7 +743,7 @@ function ScheduleEditor({
                 max={20}
                 value={cycleDays}
                 onChange={(e) => setCycleDays(Number(e.target.value) || 6)}
-                className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-lg border border-input bg-background px-3 h-11 text-sm"
               />
             </div>
           )}
@@ -688,7 +755,7 @@ function ScheduleEditor({
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-input bg-background px-3 h-11 text-sm"
             />
           </div>
         </div>
@@ -727,7 +794,7 @@ function ScheduleEditor({
                   onClick={() => addToDay(day)}
                   aria-label={`Add a class on ${dayLabel(day)}`}
                   title="Add class"
-                  className="size-10 shrink-0 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                  className="size-11 shrink-0 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
                 >
                   <Plus className="size-4" />
                 </button>
@@ -743,32 +810,32 @@ function ScheduleEditor({
                   {items.map(({ draft: c, index: i }) => (
                     <div
                       key={c.key}
-                      className="bg-background border border-border rounded-lg p-3 grid gap-2 sm:grid-cols-4"
+                      className="bg-background border border-border rounded-xl p-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
                     >
                       <input
                         aria-label="Class name"
-                        className="sm:col-span-2 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        className="col-span-2 rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         placeholder="Class name"
                         value={c.name}
                         onChange={(e) => updateDraft(i, { name: e.target.value })}
                       />
                       <input
                         aria-label="Room"
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         placeholder="Room"
                         value={c.room}
                         onChange={(e) => updateDraft(i, { room: e.target.value })}
                       />
                       <input
                         aria-label="Teacher"
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         placeholder="Teacher"
                         value={c.teacher}
                         onChange={(e) => updateDraft(i, { teacher: e.target.value })}
                       />
                       <select
                         aria-label="Day"
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         value={c.day_index}
                         onChange={(e) => moveDraft(i, Number(e.target.value))}
                       >
@@ -781,33 +848,35 @@ function ScheduleEditor({
                       <input
                         aria-label="Start time"
                         type="time"
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         value={c.start_time}
                         onChange={(e) => updateDraft(i, { start_time: e.target.value })}
                       />
                       <input
                         aria-label="End time"
                         type="time"
-                        className="rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         value={c.end_time}
                         onChange={(e) => updateDraft(i, { end_time: e.target.value })}
                       />
-                      <div className="flex gap-1">
+                      <div className="col-span-2 sm:col-span-1 flex gap-2">
                         <button
                           onClick={() => duplicateDraft(i)}
-                          className="size-10 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                          className="flex-1 h-11 flex items-center justify-center gap-2 rounded-lg border border-border text-xs font-semibold text-muted-foreground hover:bg-muted active:scale-95 transition-transform sm:border-0"
                           aria-label="Duplicate class"
                           title="Duplicate class"
                         >
-                          <Copy className="size-4" />
+                          <Copy className="size-4 shrink-0" />
+                          <span className="sm:hidden">Duplicate</span>
                         </button>
                         <button
                           onClick={() => removeDraft(i)}
-                          className="size-10 grid place-items-center rounded-lg hover:bg-muted text-muted-foreground"
+                          className="flex-1 h-11 flex items-center justify-center gap-2 rounded-lg border border-border text-xs font-semibold text-muted-foreground hover:bg-muted active:scale-95 transition-transform sm:border-0"
                           aria-label="Remove class"
                           title="Remove class"
                         >
-                          <Trash2 className="size-4" />
+                          <Trash2 className="size-4 shrink-0" />
+                          <span className="sm:hidden">Remove</span>
                         </button>
                       </div>
                     </div>
@@ -819,11 +888,12 @@ function ScheduleEditor({
         })}
       </div>
 
-      <div className="mt-8 flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+      {/* Pinned so saving never requires scrolling past every day folder. */}
+      <div className="sticky bottom-0 z-20 mt-8 rounded-2xl border border-border bg-surface/95 backdrop-blur-md p-2 shadow-lg flex gap-2">
         {onCancel && (
           <button
             onClick={onCancel}
-            className="rounded-xl border border-border px-6 py-3 font-semibold text-sm hover:bg-muted"
+            className="shrink-0 rounded-xl border border-border px-5 h-12 font-semibold text-sm hover:bg-muted active:scale-[0.98] transition-transform"
           >
             Cancel
           </button>
@@ -831,7 +901,7 @@ function ScheduleEditor({
         <button
           onClick={save}
           disabled={drafts.length === 0}
-          className="rounded-xl bg-foreground text-background px-6 py-3 font-extrabold text-sm disabled:opacity-40"
+          className="flex-1 sm:flex-none sm:px-10 rounded-xl bg-foreground text-background h-12 font-extrabold text-sm disabled:opacity-40 active:scale-[0.98] transition-transform"
         >
           {isEdit ? "Save changes" : "Save schedule"} ({drafts.filter((d) => d.name.trim()).length})
         </button>
@@ -950,6 +1020,7 @@ function DataSheet({
         onClick={(event) => event.stopPropagation()}
         className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl"
       >
+        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden" />
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
@@ -960,7 +1031,7 @@ function DataSheet({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="size-8 grid place-items-center rounded-full hover:bg-muted text-muted-foreground shrink-0"
+            className="size-10 grid place-items-center rounded-full hover:bg-muted text-muted-foreground shrink-0 -mt-1 -mr-1"
           >
             <X className="size-4" />
           </button>
@@ -974,13 +1045,13 @@ function DataSheet({
         <div className="mt-5 space-y-2">
           <button
             onClick={backup}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-foreground text-background font-extrabold text-sm"
+            className="w-full flex items-center justify-center gap-2 h-12 rounded-xl bg-foreground text-background font-extrabold text-sm active:scale-[0.98] transition-transform"
           >
             <Download className="size-4" /> Export backup
           </button>
           <button
             onClick={() => fileRef.current?.click()}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-border font-semibold text-sm hover:bg-muted"
+            className="w-full flex items-center justify-center gap-2 h-12 rounded-xl border border-border font-semibold text-sm hover:bg-muted active:scale-[0.98] transition-transform"
           >
             <Upload className="size-4" /> Import backup
           </button>
@@ -1008,13 +1079,13 @@ function DataSheet({
             <div className="grid grid-cols-2 gap-2 mt-3">
               <button
                 onClick={() => apply("merge")}
-                className="py-2.5 rounded-lg bg-foreground text-background font-bold text-xs uppercase tracking-wider"
+                className="h-11 rounded-lg bg-foreground text-background font-bold text-xs uppercase tracking-wider active:scale-95 transition-transform"
               >
                 Merge
               </button>
               <button
                 onClick={() => apply("replace")}
-                className="py-2.5 rounded-lg border border-border font-bold text-xs uppercase tracking-wider hover:bg-muted"
+                className="h-11 rounded-lg border border-border font-bold text-xs uppercase tracking-wider hover:bg-muted active:scale-95 transition-transform"
               >
                 Replace
               </button>

@@ -10,7 +10,7 @@ No accounts, no backend, no API keys, no data leaves the device.
 - Add classes manually with room and teacher details
 - Per-day attendance: attended, missed, cancelled
 - Mark-all present/absent shortcuts
-- Day navigation with a daily attendance percentage
+- Day navigation with a pinned week strip and a daily attendance percentage
 - Export and import JSON backups
 - Light/dark mode
 - Data survives refreshes via `localStorage`

@@ -19,6 +19,9 @@ An installed copy on the home screen already gets most of the way there.
 - [x] Update prompt instead of a silent `skipWaiting()`
 - [x] `viewport-fit=cover`, safe-area padding, 16 px fields, 40 px tap targets,
       `100dvh` layout, themed status bar
+- [x] One-thumb layout: a seven-day strip (or cycle strip) pinned under the header
+      so switching days is a single tap, status buttons with icons instead of
+      bare words, 44 px pills, and a pinned save bar in the editor
 
 Verified in a production build with headless Chrome: the worker activates, the
 shell and bundle are cached, and a reload with the network disabled still boots
