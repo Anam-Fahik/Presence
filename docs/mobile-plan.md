@@ -17,8 +17,8 @@ An installed copy on the home screen already gets most of the way there.
 - [x] `public/sw.js` — precaches the shell and the current bundle, network-first
       for navigations, cache-first for hashed assets, offline fallback
 - [x] Update prompt instead of a silent `skipWaiting()`
-- [x] `viewport-fit=cover`, safe-area padding, 16 px fields, 40 px tap targets,
-      `100dvh` layout, themed status bar
+- [x] `viewport-fit=cover`, safe-area padding, 16 px fields, 44 px tap targets,
+      `100dvh` layout, themed status bar, accent focus rings
 - [x] One-thumb layout: a seven-day strip (or cycle strip) pinned under the header
       so switching days is a single tap, status buttons with icons instead of
       bare words, 44 px pills, and a pinned save bar in the editor

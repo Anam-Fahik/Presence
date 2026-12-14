@@ -67,15 +67,26 @@ function todayISO(d = new Date()) {
   return `${y}-${m}-${day}`;
 }
 
+/** Calendar-day shift. Adding 86400000 drifts across a DST change. */
+function addDays(date: Date, days: number) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+/** Days since the epoch for a local calendar date, so DST cannot skew it. */
+function dayNumber(date: Date) {
+  return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+}
+
 function dayIndexFor(schedule: Schedule, date: Date): number {
   if (schedule.mode === "weekly") {
     return (date.getDay() + 6) % 7;
   }
   const start = new Date(schedule.start_date + "T00:00:00");
-  const diffDays = Math.floor((date.getTime() - start.getTime()) / 86400000);
+  const diffDays = dayNumber(date) - dayNumber(start);
   const cycle = schedule.cycle_days ?? 6;
-  const idx = ((diffDays % cycle) + cycle) % cycle;
-  return idx;
+  return ((diffDays % cycle) + cycle) % cycle;
 }
 
 function AppPage() {
@@ -113,7 +124,7 @@ function AppPage() {
 
   if (scheduleQ.isLoading) {
     return (
-      <div className="min-h-screen grid place-items-center">
+      <div className="min-h-dvh grid place-items-center">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -321,7 +332,7 @@ function TodayView({
         >
           {Array.from({ length: dayCount }, (_, i) => {
             const offset = i - dIdx;
-            const dayDate = new Date(date.getTime() + offset * 86400000);
+            const dayDate = addDays(date, offset);
             const active = offset === 0;
             const label = schedule.mode === "weekly" ? WEEK_DAYS[i].slice(0, 3) : `Day ${i + 1}`;
             return (
@@ -355,7 +366,7 @@ function TodayView({
 
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => setDate(new Date(date.getTime() - dayCount * 86400000))}
+            onClick={() => setDate(addDays(date, -dayCount))}
             aria-label={schedule.mode === "weekly" ? "Previous week" : "Previous cycle"}
             className="size-11 shrink-0 grid place-items-center rounded-xl bg-surface border border-border text-muted-foreground active:scale-90 transition-transform"
           >
@@ -368,7 +379,7 @@ function TodayView({
             Today
           </button>
           <button
-            onClick={() => setDate(new Date(date.getTime() + dayCount * 86400000))}
+            onClick={() => setDate(addDays(date, dayCount))}
             aria-label={schedule.mode === "weekly" ? "Next week" : "Next cycle"}
             className="size-11 shrink-0 grid place-items-center rounded-xl bg-surface border border-border text-muted-foreground active:scale-90 transition-transform"
           >
@@ -515,7 +526,7 @@ function StatusPills({
               active ? activeCls : "border-border text-muted-foreground active:bg-muted"
             }`}
           >
-            <Icon className="size-3.5 shrink-0" strokeWidth={3} />
+            <Icon className="size-3.5 shrink-0 max-[360px]:hidden" strokeWidth={3} />
             <span className="truncate">{label}</span>
           </button>
         );
@@ -814,6 +825,10 @@ function ScheduleEditor({
                     >
                       <input
                         aria-label="Class name"
+                        autoCapitalize="words"
+                        autoComplete="off"
+                        enterKeyHint="next"
+                        spellCheck={false}
                         className="col-span-2 rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         placeholder="Class name"
                         value={c.name}
@@ -821,6 +836,11 @@ function ScheduleEditor({
                       />
                       <input
                         aria-label="Room"
+                        autoCapitalize="words"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        enterKeyHint="next"
+                        spellCheck={false}
                         className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         placeholder="Room"
                         value={c.room}
@@ -828,6 +848,11 @@ function ScheduleEditor({
                       />
                       <input
                         aria-label="Teacher"
+                        autoCapitalize="words"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        enterKeyHint="done"
+                        spellCheck={false}
                         className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
                         placeholder="Teacher"
                         value={c.teacher}
@@ -924,13 +949,13 @@ function ScheduleEditor({
                   toast.success("Schedule deleted");
                   onDeleted();
                 }}
-                className="rounded-xl bg-missed px-4 py-2.5 font-bold text-xs uppercase tracking-wider text-white"
+                className="h-11 inline-flex items-center rounded-xl bg-missed px-4 font-bold text-xs uppercase tracking-wider text-white active:scale-[0.98] transition-transform"
               >
                 Yes, delete everything
               </button>
               <button
                 onClick={() => setConfirmDelete(false)}
-                className="rounded-xl border border-border px-4 py-2.5 font-semibold text-xs uppercase tracking-wider hover:bg-muted"
+                className="h-11 inline-flex items-center rounded-xl border border-border px-4 font-semibold text-xs uppercase tracking-wider hover:bg-muted active:scale-[0.98] transition-transform"
               >
                 Keep it
               </button>
@@ -938,7 +963,7 @@ function ScheduleEditor({
           ) : (
             <button
               onClick={() => setConfirmDelete(true)}
-              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-missed/40 px-4 py-2.5 font-bold text-xs uppercase tracking-wider text-missed hover:bg-missed/10"
+              className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl border border-missed/40 px-4 font-bold text-xs uppercase tracking-wider text-missed hover:bg-missed/10 active:scale-[0.98] transition-transform"
             >
               <Trash2 className="size-3.5" /> Delete schedule
             </button>
@@ -959,10 +984,35 @@ function DataSheet({
   onApplied: () => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [pending, setPending] = useState<ExportPayload | null>(null);
 
   useEffect(() => {
     if (!open) setPending(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    // The sheet is fixed, but without this the page behind it scrolls too -
+    // obvious and annoying on a phone, where the drag starts on the backdrop.
+    const trigger = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    sheetRef.current?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onCloseRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus?.();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -1014,11 +1064,16 @@ function DataSheet({
       onClick={onClose}
     >
       <motion.div
+        ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="data-sheet-title"
+        tabIndex={-1}
         initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18 }}
         onClick={(event) => event.stopPropagation()}
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-surface border border-border rounded-t-2xl sm:rounded-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl outline-none"
       >
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-muted-foreground/25 sm:hidden" />
         <div className="flex items-start justify-between gap-4">
@@ -1026,7 +1081,9 @@ function DataSheet({
             <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground">
               Your data
             </div>
-            <h2 className="text-xl font-extrabold tracking-tight mt-1">Backup and restore</h2>
+            <h2 id="data-sheet-title" className="text-xl font-extrabold tracking-tight mt-1">
+              Backup and restore
+            </h2>
           </div>
           <button
             onClick={onClose}

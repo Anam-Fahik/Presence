@@ -32,6 +32,9 @@
 }
 
 :root {
+  /* Tells the browser which way to render native widgets (time pickers,
+     scrollbars, form controls) instead of leaving them light in dark mode. */
+  color-scheme: light;
   --radius: 0.75rem;
   --background: oklch(0.985 0.003 250);
   --foreground: oklch(0.16 0.03 265);
@@ -51,6 +54,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.16 0.02 265);
   --foreground: oklch(0.97 0.005 250);
   --surface: oklch(0.21 0.02 265);
@@ -94,6 +98,12 @@
     /* Removes the grey flash, and the 300ms double-tap zoom delay. */
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
+  }
+  /* The browser default ring is black (or white in dark mode); use the accent
+     so keyboard focus is visible against both backgrounds. */
+  :where(button, a, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
   }
   /* iOS zooms the whole page when a focused field is smaller than 16px. */
   @media (max-width: 640px) {

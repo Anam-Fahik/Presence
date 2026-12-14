@@ -16,7 +16,7 @@ import { applyThemeColor, registerServiceWorker } from "../lib/pwa";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-extrabold tracking-tight">404</h1>
         <p className="mt-4 text-sm text-muted-foreground">This page doesn't exist.</p>
@@ -38,7 +38,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error]);
   const message = error instanceof Error ? error.message : "An unexpected error occurred.";
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold">Something went wrong</h1>
         <p className="mt-2 text-sm text-muted-foreground">{message}</p>
@@ -151,7 +151,13 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
-      <Toaster richColors position="top-center" />
+      {/* Below the sticky header on a phone, so a long-lived toast (like the
+          "Update ready" one) never covers the nav buttons. */}
+      <Toaster
+        richColors
+        position="top-center"
+        mobileOffset={{ top: "calc(env(safe-area-inset-top) + 4.5rem)" }}
+      />
     </QueryClientProvider>
   );
 }
