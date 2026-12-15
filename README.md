@@ -1,9 +1,16 @@
-# Presence — Offline Attendance Tracker
+# Presence — Attendance Tracker for Students
 
-Presence is a local-first class attendance tracker for Android and the web. Build
-a weekly or rotating timetable, mark each session attended, missed, or cancelled,
-and track attendance percentages against course minimums. Everything stays on the
-device: no account, no server, and no tracking.
+Presence is an offline attendance tracker for students to track their own
+classes, not a teacher dashboard. Build a weekly or rotating timetable, mark each
+session attended, missed, or cancelled, and see whether you can afford to miss a
+class and still meet each course minimum. Everything stays on the device: no
+account, no server, and no tracking.
+
+## Who it's for
+
+Presence is for students managing their own attendance. It is not a
+teacher-facing system for tracking other people: there is no roster, no admin
+view, and no shared records.
 
 ## Features
 
@@ -15,6 +22,8 @@ device: no account, no server, and no tracking.
   cancelled classes are excluded from the percentage
 - Courses tab with per-course totals, a minimum attendance percentage, and how
   many classes to attend or skip to reach it
+- Safe-to-skip guidance: whether missing the next class keeps a course above its
+  minimum, or how many classes can still be missed
 - Course minimums on Today cards while marking attendance
 - Global course minimum in Settings, overridable per course in the schedule
   editor
