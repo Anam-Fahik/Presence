@@ -45,6 +45,12 @@ import {
   DEFAULT_STATUS_OPTIONS,
   readDefaultStatus,
   writeDefaultStatus,
+  readCourseQuotas,
+  writeCourseQuotas,
+  readGlobalQuota,
+  writeGlobalQuota,
+  courseKey,
+  type CourseQuotas,
   type DefaultStatus,
 } from "@/lib/prefs";
 
@@ -120,11 +126,26 @@ function AppPage() {
   const [darkState, setDarkState] = useState(dark);
   const [dataOpen, setDataOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [view, setView] = useState<"today" | "courses">("today");
   const [defaultStatus, setDefaultStatus] = useState<DefaultStatus>(readDefaultStatus);
+  const [quotas, setQuotas] = useState<CourseQuotas>(readCourseQuotas);
+  const [globalQuota, setGlobalQuota] = useState<number>(readGlobalQuota);
 
   const changeDefaultStatus = (value: DefaultStatus) => {
     setDefaultStatus(value);
     writeDefaultStatus(value);
+  };
+
+  const changeQuota = (course: string, percent: number) => {
+    const next = { ...quotas, [course]: Math.min(100, Math.max(0, percent)) };
+    setQuotas(next);
+    writeCourseQuotas(next);
+  };
+
+  const changeGlobalQuota = (percent: number) => {
+    const clamped = Math.min(100, Math.max(0, percent));
+    setGlobalQuota(clamped);
+    writeGlobalQuota(clamped);
   };
 
   useEffect(() => {
@@ -164,7 +185,9 @@ function AppPage() {
       className={`min-h-dvh bg-background text-foreground font-sans ${
         showEditor
           ? "pb-[calc(2rem+env(safe-area-inset-bottom))]"
-          : "pb-[calc(8rem+env(safe-area-inset-bottom))]"
+          : view === "today"
+            ? "pb-[calc(8rem+env(safe-area-inset-bottom))]"
+            : "pb-[calc(3rem+env(safe-area-inset-bottom))]"
       }`}
     >
       <TopNav
@@ -179,6 +202,9 @@ function AppPage() {
           <ScheduleEditor
             schedule={active?.schedule ?? null}
             classes={active?.classes ?? []}
+            quotas={quotas}
+            defaultQuota={globalQuota}
+            onQuotaChange={changeQuota}
             onSaved={() => {
               qc.invalidateQueries();
               setEditing(false);
@@ -197,12 +223,24 @@ function AppPage() {
             }}
           />
         ) : active?.schedule ? (
-          <TodayView
-            schedule={active.schedule}
-            classes={active.classes}
-            defaultStatus={defaultStatus}
-            onEdit={() => setEditing(true)}
-          />
+          <>
+            <ViewTabs view={view} onChange={setView} />
+            {view === "today" ? (
+              <TodayView
+                schedule={active.schedule}
+                classes={active.classes}
+                defaultStatus={defaultStatus}
+                onEdit={() => setEditing(true)}
+              />
+            ) : (
+              <CoursesView
+                classes={active.classes}
+                quotas={quotas}
+                defaultQuota={globalQuota}
+                onQuotaChange={changeQuota}
+              />
+            )}
+          </>
         ) : null}
       </main>
 
@@ -212,6 +250,8 @@ function AppPage() {
         onApplied={() => qc.invalidateQueries()}
         defaultStatus={defaultStatus}
         onDefaultStatusChange={changeDefaultStatus}
+        defaultQuota={globalQuota}
+        onDefaultQuotaChange={changeGlobalQuota}
       />
     </div>
   );
@@ -272,6 +312,43 @@ function TopNav({
   );
 }
 
+function ViewTabs({
+  view,
+  onChange,
+}: {
+  view: "today" | "courses";
+  onChange: (view: "today" | "courses") => void;
+}) {
+  const tabs = [
+    { key: "today" as const, label: "Today" },
+    { key: "courses" as const, label: "Courses" },
+  ];
+  return (
+    <div
+      role="tablist"
+      aria-label="View"
+      className="mb-5 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-surface p-1"
+    >
+      {tabs.map((tab) => {
+        const active = view === tab.key;
+        return (
+          <button
+            key={tab.key}
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(tab.key)}
+            className={`h-10 rounded-xl text-[11px] font-mono font-bold uppercase tracking-widest transition-colors ${
+              active ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function TodayView({
   schedule,
   classes,
@@ -310,13 +387,13 @@ function TodayView({
 
   const setMut = useMutation({
     mutationFn: async (input: Parameters<typeof setAttendance>[0]) => setAttendance(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["attendance", iso] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["attendance"] }),
   });
 
   const markMut = useMutation({
     mutationFn: async (input: Parameters<typeof markAllForDay>[0]) => markAllForDay(input),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["attendance", iso] });
+      qc.invalidateQueries({ queryKey: ["attendance"] });
       toast.success("Day updated");
     },
   });
@@ -627,12 +704,18 @@ function toDrafts(classes: ClassRow[]): DraftClass[] {
 function ScheduleEditor({
   schedule,
   classes,
+  quotas,
+  defaultQuota,
+  onQuotaChange,
   onSaved,
   onCancel,
   onDeleted,
 }: {
   schedule: Schedule | null;
   classes: ClassRow[];
+  quotas: CourseQuotas;
+  defaultQuota: number;
+  onQuotaChange: (course: string, percent: number) => void;
   onSaved: () => void;
   onCancel?: () => void;
   onDeleted?: () => void;
@@ -875,94 +958,129 @@ function ScheduleEditor({
                       Nothing scheduled on {dayLabel(day)}.
                     </p>
                   )}
-                  {items.map(({ draft: c, index: i }) => (
-                    <div
-                      key={c.key}
-                      className="bg-background border border-border rounded-xl p-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
-                    >
-                      <input
-                        aria-label="Class name"
-                        autoCapitalize="words"
-                        autoComplete="off"
-                        enterKeyHint="next"
-                        spellCheck={false}
-                        className="col-span-2 rounded-lg border border-input bg-background px-3 h-11 text-sm"
-                        placeholder="Class name"
-                        value={c.name}
-                        onChange={(e) => updateDraft(i, { name: e.target.value })}
-                      />
-                      <input
-                        aria-label="Room"
-                        autoCapitalize="words"
-                        autoComplete="off"
-                        autoCorrect="off"
-                        enterKeyHint="next"
-                        spellCheck={false}
-                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
-                        placeholder="Room"
-                        value={c.room}
-                        onChange={(e) => updateDraft(i, { room: e.target.value })}
-                      />
-                      <input
-                        aria-label="Teacher"
-                        autoCapitalize="words"
-                        autoComplete="off"
-                        autoCorrect="off"
-                        enterKeyHint="done"
-                        spellCheck={false}
-                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
-                        placeholder="Teacher"
-                        value={c.teacher}
-                        onChange={(e) => updateDraft(i, { teacher: e.target.value })}
-                      />
-                      <select
-                        aria-label="Day"
-                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
-                        value={c.day_index}
-                        onChange={(e) => moveDraft(i, Number(e.target.value))}
+                  {items.map(({ draft: c, index: i }) => {
+                    const course = courseKey(c.name);
+                    const quota = course ? (quotas[course] ?? defaultQuota) : defaultQuota;
+                    return (
+                      <div
+                        key={c.key}
+                        className="bg-background border border-border rounded-xl p-3 grid grid-cols-2 gap-2 sm:grid-cols-4"
                       >
-                        {Array.from({ length: dayCount }).map((_, di) => (
-                          <option key={di} value={di}>
-                            {dayLabel(di)}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        aria-label="Start time"
-                        type="time"
-                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
-                        value={c.start_time}
-                        onChange={(e) => updateDraft(i, { start_time: e.target.value })}
-                      />
-                      <input
-                        aria-label="End time"
-                        type="time"
-                        className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
-                        value={c.end_time}
-                        onChange={(e) => updateDraft(i, { end_time: e.target.value })}
-                      />
-                      <div className="col-span-2 sm:col-span-1 flex gap-2">
-                        <button
-                          onClick={() => duplicateDraft(i)}
-                          className="flex-1 h-11 flex items-center justify-center gap-2 rounded-lg border border-border text-xs font-semibold text-muted-foreground hover:bg-muted active:scale-95 transition-transform sm:border-0"
-                          aria-label="Duplicate class"
-                          title="Duplicate class"
+                        <input
+                          aria-label="Class name"
+                          autoCapitalize="words"
+                          autoComplete="off"
+                          enterKeyHint="next"
+                          spellCheck={false}
+                          className="col-span-2 rounded-lg border border-input bg-background px-3 h-11 text-sm"
+                          placeholder="Class name"
+                          value={c.name}
+                          onChange={(e) => updateDraft(i, { name: e.target.value })}
+                        />
+                        <input
+                          aria-label="Room"
+                          autoCapitalize="words"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          enterKeyHint="next"
+                          spellCheck={false}
+                          className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
+                          placeholder="Room"
+                          value={c.room}
+                          onChange={(e) => updateDraft(i, { room: e.target.value })}
+                        />
+                        <input
+                          aria-label="Teacher"
+                          autoCapitalize="words"
+                          autoComplete="off"
+                          autoCorrect="off"
+                          enterKeyHint="done"
+                          spellCheck={false}
+                          className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
+                          placeholder="Teacher"
+                          value={c.teacher}
+                          onChange={(e) => updateDraft(i, { teacher: e.target.value })}
+                        />
+                        <select
+                          aria-label="Day"
+                          className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
+                          value={c.day_index}
+                          onChange={(e) => moveDraft(i, Number(e.target.value))}
                         >
-                          <Copy className="size-4 shrink-0" />
-                          <span className="sm:hidden">Duplicate</span>
-                        </button>
-                        <button
-                          onClick={() => removeDraft(i)}
-                          className="flex-1 h-11 flex items-center justify-center gap-2 rounded-lg border border-border text-xs font-semibold text-muted-foreground hover:bg-muted active:scale-95 transition-transform sm:border-0"
-                          aria-label="Remove class"
-                          title="Remove class"
-                        >
-                          <Trash2 className="size-4 shrink-0" />
-                          <span className="sm:hidden">Remove</span>
-                        </button>
+                          {Array.from({ length: dayCount }).map((_, di) => (
+                            <option key={di} value={di}>
+                              {dayLabel(di)}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          aria-label="Start time"
+                          type="time"
+                          className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
+                          value={c.start_time}
+                          onChange={(e) => updateDraft(i, { start_time: e.target.value })}
+                        />
+                        <input
+                          aria-label="End time"
+                          type="time"
+                          className="rounded-lg border border-input bg-background px-3 h-11 text-sm"
+                          value={c.end_time}
+                          onChange={(e) => updateDraft(i, { end_time: e.target.value })}
+                        />
+                        <div className="col-span-2 sm:col-span-1 flex gap-2">
+                          <button
+                            onClick={() => duplicateDraft(i)}
+                            className="flex-1 h-11 flex items-center justify-center gap-2 rounded-lg border border-border text-xs font-semibold text-muted-foreground hover:bg-muted active:scale-95 transition-transform sm:border-0"
+                            aria-label="Duplicate class"
+                            title="Duplicate class"
+                          >
+                            <Copy className="size-4 shrink-0" />
+                            <span className="sm:hidden">Duplicate</span>
+                          </button>
+                          <button
+                            onClick={() => removeDraft(i)}
+                            className="flex-1 h-11 flex items-center justify-center gap-2 rounded-lg border border-border text-xs font-semibold text-muted-foreground hover:bg-muted active:scale-95 transition-transform sm:border-0"
+                            aria-label="Remove class"
+                            title="Remove class"
+                          >
+                            <Trash2 className="size-4 shrink-0" />
+                            <span className="sm:hidden">Remove</span>
+                          </button>
+                        </div>
+                        <div className="col-span-2 sm:col-span-4 rounded-lg border border-border/70 bg-surface px-3 py-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <label
+                              htmlFor={`quota-${c.key}`}
+                              className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground"
+                            >
+                              Minimum attendance
+                            </label>
+                            <span className="font-mono text-xs font-bold">
+                              {course ? `${quota}%` : "—"}
+                            </span>
+                          </div>
+                          <input
+                            id={`quota-${c.key}`}
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={quota}
+                            disabled={!course}
+                            onChange={(e) => onQuotaChange(course, Number(e.target.value))}
+                            aria-label={`Minimum attendance for ${c.name.trim() || "this class"}`}
+                            aria-valuetext={course ? `${quota}%` : "Name the class first"}
+                            className="mt-1 w-full h-9 accent-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          />
+                          {!course && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Name the class to set its minimum.
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1031,18 +1149,194 @@ function ScheduleEditor({
   );
 }
 
+/** One sentence of arithmetic: how far you are from the minimum, or how much slack. */
+function quotaHint(pct: number | null, held: number, attended: number, quota: number) {
+  if (pct === null) return "Mark a class to start tracking.";
+  if (quota <= 0) return "No minimum set.";
+  // 0.8 * 6 is 4.000000000000003 in binary floating point, and a bare ceil would
+  // then ask for one class too many.
+  const slack = 1e-9;
+  if (pct >= quota - slack) {
+    const canMiss = Math.max(0, Math.floor(attended / (quota / 100) + slack) - held);
+    if (canMiss === 0) return `Right at the ${quota}% line. The next miss drops you below.`;
+    return `Can miss ${canMiss} more and stay at ${quota}%.`;
+  }
+  if (quota >= 100) return "100% is required, and this course is already below it.";
+  const needed = Math.max(
+    0,
+    Math.ceil(((quota / 100) * held - attended) / (1 - quota / 100) - slack),
+  );
+  return `Attend ${needed} more to reach ${quota}%.`;
+}
+
+function CoursesView({
+  classes,
+  quotas,
+  defaultQuota,
+  onQuotaChange,
+}: {
+  classes: ClassRow[];
+  quotas: CourseQuotas;
+  defaultQuota: number;
+  onQuotaChange: (course: string, percent: number) => void;
+}) {
+  const attQ = useQuery({
+    queryKey: ["attendance", "all"],
+    queryFn: () => getAttendanceForRange({ from: "0001-01-01", to: "9999-12-31" }),
+  });
+
+  const courses = useMemo(() => {
+    const nameById = new Map(classes.map((c) => [c.id, c.name.trim()]));
+    const byCourse = new Map<
+      string,
+      { name: string; attended: number; missed: number; cancelled: number }
+    >();
+
+    for (const item of classes) {
+      const name = item.name.trim();
+      if (!name) continue;
+      const key = courseKey(name);
+      if (!byCourse.has(key)) byCourse.set(key, { name, attended: 0, missed: 0, cancelled: 0 });
+    }
+
+    for (const record of attQ.data ?? []) {
+      const name = nameById.get(record.class_id);
+      if (!name) continue;
+      const entry = byCourse.get(courseKey(name));
+      if (!entry) continue;
+      if (record.status === "attended") entry.attended += 1;
+      else if (record.status === "missed") entry.missed += 1;
+      else entry.cancelled += 1;
+    }
+
+    return [...byCourse.entries()]
+      .map(([key, entry]) => {
+        const held = entry.attended + entry.missed;
+        return {
+          key,
+          ...entry,
+          held,
+          pct: held ? (entry.attended / held) * 100 : null,
+          quota: quotas[key] ?? defaultQuota,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [classes, attQ.data, quotas, defaultQuota]);
+
+  const totalAttended = courses.reduce((sum, course) => sum + course.attended, 0);
+  const totalHeld = courses.reduce((sum, course) => sum + course.held, 0);
+
+  return (
+    <div>
+      <div className="mb-4 flex items-baseline justify-between gap-3">
+        <h2 className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground">
+          Courses
+        </h2>
+        <div className="text-[11px] font-mono text-muted-foreground">
+          {totalHeld === 0 ? "nothing marked yet" : `${totalAttended} of ${totalHeld} attended`}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {courses.map((course) => {
+          const meets = course.pct !== null && course.pct >= course.quota;
+          return (
+            <div key={course.key} className="rounded-2xl border border-border bg-surface p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-bold text-[15px] leading-snug truncate">{course.name}</h3>
+                  <p className="text-[11px] font-mono uppercase text-muted-foreground mt-1">
+                    {course.attended} attended · {course.missed} missed
+                    {course.cancelled > 0 ? ` · ${course.cancelled} cancelled` : ""}
+                  </p>
+                </div>
+                <div
+                  className={`shrink-0 font-mono text-2xl font-extrabold leading-none ${
+                    course.pct === null
+                      ? "text-muted-foreground"
+                      : meets
+                        ? "text-attended"
+                        : "text-missed"
+                  }`}
+                >
+                  {course.pct === null ? "—" : `${Math.floor(course.pct)}%`}
+                </div>
+              </div>
+
+              <div className="relative mt-3 h-2 rounded-full bg-muted">
+                {course.pct !== null && (
+                  <div
+                    className={`absolute inset-y-0 left-0 rounded-full ${
+                      meets ? "bg-attended" : "bg-missed"
+                    }`}
+                    style={{ width: `${Math.min(100, course.pct)}%` }}
+                  />
+                )}
+                <div
+                  aria-hidden
+                  className="absolute -inset-y-1 w-0.5 rounded-full bg-foreground/45"
+                  style={{ left: `calc(${course.quota}% - 1px)` }}
+                />
+              </div>
+
+              <p className="mt-2.5 text-sm">
+                {quotaHint(course.pct, course.held, course.attended, course.quota)}
+              </p>
+
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+                  Minimum
+                </span>
+                <div
+                  role="group"
+                  aria-label={`Minimum attendance for ${course.name}`}
+                  className="flex items-center gap-1"
+                >
+                  <button
+                    onClick={() => onQuotaChange(course.key, course.quota - 5)}
+                    disabled={course.quota <= 0}
+                    aria-label={`Lower minimum for ${course.name}`}
+                    className="size-9 grid place-items-center rounded-lg border border-border text-muted-foreground active:scale-90 transition-transform disabled:opacity-40"
+                  >
+                    <Minus className="size-3.5" />
+                  </button>
+                  <span className="w-12 text-center font-mono text-xs font-bold">
+                    {course.quota}%
+                  </span>
+                  <button
+                    onClick={() => onQuotaChange(course.key, course.quota + 5)}
+                    disabled={course.quota >= 100}
+                    aria-label={`Raise minimum for ${course.name}`}
+                    className="size-9 grid place-items-center rounded-lg border border-border text-muted-foreground active:scale-90 transition-transform disabled:opacity-40"
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function DataSheet({
   open,
   onClose,
   onApplied,
   defaultStatus,
   onDefaultStatusChange,
+  defaultQuota,
+  onDefaultQuotaChange,
 }: {
   open: boolean;
   onClose: () => void;
   onApplied: () => void;
   defaultStatus: DefaultStatus;
   onDefaultStatusChange: (value: DefaultStatus) => void;
+  defaultQuota: number;
+  onDefaultQuotaChange: (value: number) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -1189,6 +1483,37 @@ function DataSheet({
           <p className="text-[11px] text-muted-foreground mt-2">
             Cancelled classes are never counted, whichever option you pick.
           </p>
+        </div>
+
+        <div className="mt-6 border-t border-border pt-5">
+          <div className="flex items-center justify-between gap-3">
+            <label
+              htmlFor="global-quota"
+              className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground"
+            >
+              Course minimum
+            </label>
+            <span className="font-mono text-xs font-bold">{defaultQuota}%</span>
+          </div>
+          <p className="text-sm text-muted-foreground mt-2">
+            Every course uses this unless you give it a minimum of its own.
+          </p>
+          <input
+            id="global-quota"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={defaultQuota}
+            onChange={(event) => onDefaultQuotaChange(Number(event.target.value))}
+            aria-valuetext={`${defaultQuota}%`}
+            className="mt-3 w-full h-11 accent-foreground cursor-pointer"
+          />
+          <div className="flex justify-between text-[10px] font-mono text-muted-foreground">
+            <span>0%</span>
+            <span>50%</span>
+            <span>100%</span>
+          </div>
         </div>
 
         <div className="mt-6 border-t border-border pt-5">

@@ -12,6 +12,10 @@ No accounts, no backend, no API keys, no data leaves the device.
 - Mark-all present/absent shortcuts
 - Day navigation with a pinned week strip and a daily attendance percentage;
   cancelled classes are excluded from that percentage
+- Courses tab with per-course totals, a minimum attendance percentage, and how
+  many classes to attend or that can still be missed to reach it
+- A global course minimum in Settings, overridable per course in the schedule
+  editor with a slider
 - Export and import JSON backups
 - Light/dark mode
 - Data survives refreshes via `localStorage`
@@ -42,8 +46,16 @@ daily percentage:
 - **Present** — you are assumed to have attended unless you say otherwise.
 - **Ignore** — left out of the count until it is marked.
 
-Cancelled classes are never counted, whichever option is chosen. The setting is
-stored on this device and is not part of a backup.
+Cancelled classes are never counted, whichever option is chosen.
+
+**Course minimum** is the attendance percentage every course is held to. The
+**Courses** tab uses it for any course without a minimum of its own; there, each
+course shows its percentage against that line, says how many more classes to
+attend or how many can still be missed, and has −/+ buttons to override the
+minimum. The same minimum can be set with a slider while adding or editing a
+class in the schedule editor.
+
+These settings are stored on this device and are not part of a backup.
 
 ## Backups
 
