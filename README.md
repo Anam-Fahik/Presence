@@ -89,6 +89,7 @@ npm install            # also patches @capacitor/cli for the patched tar 8
 npm run build:android  # static SPA build -> dist/client/index.html
 npm run android:sync   # web build + npx cap sync android
 npm run android:apk    # debug APK: android/app/build/outputs/apk/debug/app-debug.apk
+```
 
 Install on a device or emulator with
 `adb install -r android/app/build/outputs/apk/release/app-release.apk`. The app
