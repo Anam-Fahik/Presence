@@ -1,5 +1,23 @@
 {
   "name": "presence-attendance",
+  "description": "Presence is an offline, local-first class attendance tracker for Android and the web, with weekly and rotating timetables, attendance percentages, course minimums, and JSON backups.",
+  "keywords": [
+    "attendance-tracker",
+    "attendance",
+    "class-attendance",
+    "student",
+    "timetable",
+    "schedule",
+    "offline",
+    "local-first",
+    "privacy",
+    "android",
+    "apk",
+    "capacitor",
+    "pwa",
+    "react",
+    "tanstack-start"
+  ],
   "private": true,
   "sideEffects": false,
   "type": "module",
