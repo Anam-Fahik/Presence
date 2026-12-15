@@ -7,6 +7,7 @@ import {
   CalendarCheck2,
   Check,
   Coffee,
+  GraduationCap,
   Minus,
   Moon,
   Sun,
@@ -37,6 +38,7 @@ import {
   STORAGE_KEY,
   type LocalClass,
   type LocalSchedule,
+  type LocalAttendance,
   type ExportPayload,
   type ImportMode,
 } from "@/lib/local-store";
@@ -186,8 +188,8 @@ function AppPage() {
         showEditor
           ? "pb-[calc(2rem+env(safe-area-inset-bottom))]"
           : view === "today"
-            ? "pb-[calc(8rem+env(safe-area-inset-bottom))]"
-            : "pb-[calc(3rem+env(safe-area-inset-bottom))]"
+            ? "pb-[calc(11rem+env(safe-area-inset-bottom))]"
+            : "pb-[calc(6rem+env(safe-area-inset-bottom))]"
       }`}
     >
       <TopNav
@@ -223,24 +225,23 @@ function AppPage() {
             }}
           />
         ) : active?.schedule ? (
-          <>
-            <ViewTabs view={view} onChange={setView} />
-            {view === "today" ? (
-              <TodayView
-                schedule={active.schedule}
-                classes={active.classes}
-                defaultStatus={defaultStatus}
-                onEdit={() => setEditing(true)}
-              />
-            ) : (
-              <CoursesView
-                classes={active.classes}
-                quotas={quotas}
-                defaultQuota={globalQuota}
-                onQuotaChange={changeQuota}
-              />
-            )}
-          </>
+          view === "today" ? (
+            <TodayView
+              schedule={active.schedule}
+              classes={active.classes}
+              defaultStatus={defaultStatus}
+              quotas={quotas}
+              defaultQuota={globalQuota}
+              onEdit={() => setEditing(true)}
+            />
+          ) : (
+            <CoursesView
+              classes={active.classes}
+              quotas={quotas}
+              defaultQuota={globalQuota}
+              onQuotaChange={changeQuota}
+            />
+          )
         ) : null}
       </main>
 
@@ -253,6 +254,8 @@ function AppPage() {
         defaultQuota={globalQuota}
         onDefaultQuotaChange={changeGlobalQuota}
       />
+
+      {!showEditor && active?.schedule && <BottomTabs view={view} onChange={setView} />}
     </div>
   );
 }
@@ -312,7 +315,7 @@ function TopNav({
   );
 }
 
-function ViewTabs({
+function BottomTabs({
   view,
   onChange,
 }: {
@@ -320,32 +323,40 @@ function ViewTabs({
   onChange: (view: "today" | "courses") => void;
 }) {
   const tabs = [
-    { key: "today" as const, label: "Today" },
-    { key: "courses" as const, label: "Courses" },
+    { key: "today" as const, label: "Today", Icon: CalendarCheck2 },
+    { key: "courses" as const, label: "Courses", Icon: GraduationCap },
   ];
   return (
-    <div
-      role="tablist"
+    <nav
       aria-label="View"
-      className="mb-5 grid grid-cols-2 gap-1 rounded-2xl border border-border bg-surface p-1"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/90 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
     >
-      {tabs.map((tab) => {
-        const active = view === tab.key;
-        return (
-          <button
-            key={tab.key}
-            role="tab"
-            aria-selected={active}
-            onClick={() => onChange(tab.key)}
-            className={`h-10 rounded-xl text-[11px] font-mono font-bold uppercase tracking-widest transition-colors ${
-              active ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
+      <div
+        role="tablist"
+        aria-label="View"
+        className="max-w-3xl mx-auto grid grid-cols-2 gap-2 p-2"
+      >
+        {tabs.map(({ key, label, Icon }) => {
+          const active = view === key;
+          return (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={active}
+              onClick={() => onChange(key)}
+              className={`h-12 rounded-xl flex items-center justify-center gap-2 text-[11px] font-mono font-bold uppercase tracking-widest transition-colors active:scale-[0.97] ${
+                active
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:bg-muted active:bg-muted"
+              }`}
+            >
+              <Icon className="size-4" />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </nav>
   );
 }
 
@@ -353,18 +364,59 @@ function TodayView({
   schedule,
   classes,
   defaultStatus,
+  quotas,
+  defaultQuota,
   onEdit,
 }: {
   schedule: Schedule;
   classes: ClassRow[];
   defaultStatus: DefaultStatus;
+  quotas: CourseQuotas;
+  defaultQuota: number;
   onEdit: () => void;
 }) {
   const qc = useQueryClient();
-  const [date, setDate] = useState(new Date());
+  const [date, setDate] = useState(() => new Date());
+  // First day shown in the weekly strip. Starts at the real today so the day
+  // you are actually on is the first button after every refresh.
+  const [stripStart, setStripStart] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
   const iso = todayISO(date);
   const dIdx = dayIndexFor(schedule, date);
   const dayCount = schedule.mode === "weekly" ? 7 : (schedule.cycle_days ?? 6);
+
+  const stripDays = useMemo(() => {
+    if (schedule.mode === "weekly") {
+      return Array.from({ length: 7 }, (_, j) => {
+        const dayDate = addDays(stripStart, j);
+        const i = (dayDate.getDay() + 6) % 7;
+        return {
+          key: todayISO(dayDate),
+          label: WEEK_DAYS[i],
+          sub: String(dayDate.getDate()),
+          aria: `${WEEK_DAYS_FULL[i]} ${dayDate.getDate()}`,
+          date: dayDate,
+          active: dayNumber(dayDate) === dayNumber(date),
+        };
+      });
+    }
+    // Cycle mode has no calendar dates, so start the list at the position the
+    // current day holds in the cycle and wrap around.
+    const todayIdx = dayIndexFor(schedule, new Date());
+    return Array.from({ length: dayCount }, (_, k) => {
+      const i = (todayIdx + k) % dayCount;
+      return {
+        key: `day-${i}`,
+        label: `Day ${i + 1}`,
+        sub: String(i + 1),
+        aria: `Day ${i + 1} of the cycle`,
+        date: addDays(date, i - dIdx),
+        active: i === dIdx,
+      };
+    });
+  }, [schedule, stripStart, date, dIdx, dayCount]);
 
   const todaysClasses = useMemo(
     () =>
@@ -377,6 +429,16 @@ function TodayView({
   const attQ = useQuery({
     queryKey: ["attendance", iso],
     queryFn: () => getAttendanceForRange({ from: iso, to: iso }),
+  });
+
+  // Class id -> course name, for totalling all-time attendance per course.
+  const classNames = useMemo(() => new Map(classes.map((c) => [c.id, c.name.trim()])), [classes]);
+
+  // Same query as the Courses tab, so both views share one cached result for
+  // each course's overall attendance while you mark today's classes.
+  const allAttQ = useQuery({
+    queryKey: ["attendance", "all"],
+    queryFn: () => getAttendanceForRange({ from: "0001-01-01", to: "9999-12-31" }),
   });
 
   const statusMap = useMemo(() => {
@@ -461,21 +523,14 @@ function TodayView({
               : "flex gap-1.5 overflow-x-auto pb-0.5"
           }
         >
-          {Array.from({ length: dayCount }, (_, i) => {
-            const offset = i - dIdx;
-            const dayDate = addDays(date, offset);
-            const active = offset === 0;
-            const label = schedule.mode === "weekly" ? WEEK_DAYS[i].slice(0, 3) : `Day ${i + 1}`;
+          {stripDays.map((day) => {
+            const active = day.active;
             return (
               <button
-                key={i}
-                onClick={() => setDate(dayDate)}
+                key={day.key}
+                onClick={() => setDate(day.date)}
                 aria-current={active ? "date" : undefined}
-                aria-label={
-                  schedule.mode === "weekly"
-                    ? `${WEEK_DAYS_FULL[i]} ${dayDate.getDate()}`
-                    : `Day ${i + 1} of the cycle`
-                }
+                aria-label={day.aria}
                 className={`h-12 shrink-0 rounded-xl flex flex-col items-center justify-center gap-0.5 border transition-all active:scale-95 ${
                   schedule.mode === "weekly" ? "min-w-0" : "w-14"
                 } ${
@@ -485,11 +540,9 @@ function TodayView({
                 }`}
               >
                 <span className="text-[9px] font-mono uppercase tracking-wide opacity-70 leading-none">
-                  {label}
+                  {schedule.mode === "weekly" ? day.label : `Day ${day.sub}`}
                 </span>
-                <span className="text-sm font-extrabold leading-none">
-                  {schedule.mode === "weekly" ? dayDate.getDate() : i + 1}
-                </span>
+                <span className="text-sm font-extrabold leading-none">{day.sub}</span>
               </button>
             );
           })}
@@ -497,20 +550,30 @@ function TodayView({
 
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => setDate(addDays(date, -dayCount))}
+            onClick={() => {
+              setDate(addDays(date, -dayCount));
+              setStripStart((s) => addDays(s, -dayCount));
+            }}
             aria-label={schedule.mode === "weekly" ? "Previous week" : "Previous cycle"}
             className="size-11 shrink-0 grid place-items-center rounded-xl bg-surface border border-border text-muted-foreground active:scale-90 transition-transform"
           >
             <ChevronLeft className="size-4" />
           </button>
           <button
-            onClick={() => setDate(new Date())}
+            onClick={() => {
+              setDate(new Date());
+              const now = new Date();
+              setStripStart(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+            }}
             className="flex-1 h-11 rounded-xl bg-surface border border-border text-[10px] font-mono font-semibold uppercase tracking-widest text-muted-foreground active:scale-[0.98] transition-transform"
           >
             Today
           </button>
           <button
-            onClick={() => setDate(addDays(date, dayCount))}
+            onClick={() => {
+              setDate(addDays(date, dayCount));
+              setStripStart((s) => addDays(s, dayCount));
+            }}
             aria-label={schedule.mode === "weekly" ? "Next week" : "Next cycle"}
             className="size-11 shrink-0 grid place-items-center rounded-xl bg-surface border border-border text-muted-foreground active:scale-90 transition-transform"
           >
@@ -536,51 +599,78 @@ function TodayView({
       ) : (
         <div className="space-y-3">
           <AnimatePresence initial={false}>
-            {todaysClasses.map((c) => (
-              <motion.div
-                key={c.id}
-                layout
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="p-4 bg-surface border border-border rounded-2xl"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="shrink-0 rounded-lg bg-muted px-2.5 py-1.5 text-center">
-                    <div className="font-mono text-xs font-bold leading-none">
-                      {c.start_time.slice(0, 5)}
+            {todaysClasses.map((c) => {
+              const key = courseKey(c.name);
+              const standing = courseStanding(allAttQ.data ?? [], classNames, key);
+              const quota = quotas[key] ?? defaultQuota;
+              const meets = standing.pct !== null && standing.pct >= quota - 1e-9;
+              return (
+                <motion.div
+                  key={c.id}
+                  layout
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="p-4 bg-surface border border-border rounded-2xl"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="shrink-0 rounded-lg bg-muted px-2.5 py-1.5 text-center">
+                      <div className="font-mono text-xs font-bold leading-none">
+                        {c.start_time.slice(0, 5)}
+                      </div>
+                      <div className="font-mono text-[10px] text-muted-foreground leading-none mt-1">
+                        {c.end_time.slice(0, 5)}
+                      </div>
                     </div>
-                    <div className="font-mono text-[10px] text-muted-foreground leading-none mt-1">
-                      {c.end_time.slice(0, 5)}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-bold text-[15px] leading-snug truncate">{c.name}</h3>
+                      {(c.room || c.teacher) && (
+                        <p className="text-xs font-mono text-muted-foreground uppercase truncate mt-1">
+                          {[c.room, c.teacher].filter(Boolean).join(" • ")}
+                        </p>
+                      )}
                     </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-[15px] leading-snug truncate">{c.name}</h3>
-                    {(c.room || c.teacher) && (
-                      <p className="text-xs font-mono text-muted-foreground uppercase truncate mt-1">
-                        {[c.room, c.teacher].filter(Boolean).join(" • ")}
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-background px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+                        Course minimum {quota}%
+                      </div>
+                      <p className="text-xs leading-snug mt-0.5">
+                        {quotaHint(standing.pct, standing.held, standing.attended, quota)}
                       </p>
-                    )}
+                    </div>
+                    <div
+                      className={`shrink-0 font-mono text-lg font-extrabold leading-none ${
+                        standing.pct === null
+                          ? "text-muted-foreground"
+                          : meets
+                            ? "text-attended"
+                            : "text-missed"
+                      }`}
+                    >
+                      {standing.pct === null ? "—" : `${Math.floor(standing.pct)}%`}
+                    </div>
                   </div>
-                </div>
-                <StatusPills
-                  status={statusMap.get(c.id)}
-                  onSelect={(s) =>
-                    setMut.mutate({
-                      class_id: c.id,
-                      date: iso,
-                      status: statusMap.get(c.id) === s ? null : s,
-                    })
-                  }
-                />
-              </motion.div>
-            ))}
+                  <StatusPills
+                    status={statusMap.get(c.id)}
+                    onSelect={(s) =>
+                      setMut.mutate({
+                        class_id: c.id,
+                        date: iso,
+                        status: statusMap.get(c.id) === s ? null : s,
+                      })
+                    }
+                  />
+                </motion.div>
+              );
+            })}
           </AnimatePresence>
         </div>
       )}
 
       {todaysClasses.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 px-4 pt-6 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-background via-background/95 to-transparent z-30">
+        <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 px-4 pt-6 pb-3 bg-gradient-to-t from-background via-background/95 to-transparent z-30">
           <div className="max-w-3xl mx-auto grid grid-cols-2 gap-3">
             <button
               disabled={markMut.isPending}
@@ -1147,6 +1237,34 @@ function ScheduleEditor({
       )}
     </div>
   );
+}
+
+type CourseStanding = {
+  attended: number;
+  missed: number;
+  cancelled: number;
+  held: number;
+  pct: number | null;
+};
+
+/** Overall attendance for one course (matched by normalized name), excluding cancellations. */
+function courseStanding(
+  records: LocalAttendance[],
+  nameById: Map<string, string>,
+  key: string,
+): CourseStanding {
+  let attended = 0;
+  let missed = 0;
+  let cancelled = 0;
+  for (const record of records) {
+    const name = nameById.get(record.class_id);
+    if (!name || courseKey(name) !== key) continue;
+    if (record.status === "attended") attended += 1;
+    else if (record.status === "missed") missed += 1;
+    else cancelled += 1;
+  }
+  const held = attended + missed;
+  return { attended, missed, cancelled, held, pct: held ? (attended / held) * 100 : null };
 }
 
 /** One sentence of arithmetic: how far you are from the minimum, or how much slack. */

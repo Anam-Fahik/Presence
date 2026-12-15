@@ -10,10 +10,12 @@ No accounts, no backend, no API keys, no data leaves the device.
 - Add classes manually with room and teacher details
 - Per-day attendance: attended, missed, cancelled
 - Mark-all present/absent shortcuts
-- Day navigation with a pinned week strip and a daily attendance percentage;
-  cancelled classes are excluded from that percentage
+- Day navigation with a pinned week strip (starting on today) and a daily
+  attendance percentage; cancelled classes are excluded from that percentage
 - Courses tab with per-course totals, a minimum attendance percentage, and how
-  many classes to attend or that can still be missed to reach it
+  many classes to attend or that can still be missed to reach it; the same
+  requirement is shown on each class card while you mark it on the Today tab
+- Bottom tab bar to switch between Today and Courses on a phone
 - A global course minimum in Settings, overridable per course in the schedule
   editor with a slider
 - Export and import JSON backups
