@@ -89,21 +89,6 @@ npm install            # also patches @capacitor/cli for the patched tar 8
 npm run build:android  # static SPA build -> dist/client/index.html
 npm run android:sync   # web build + npx cap sync android
 npm run android:apk    # debug APK: android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-A signed release APK is built from `android/` with `gradlew.bat assembleRelease`
-when `android/keystore.properties` exists (git-ignored, never commit it):
-
-```properties
-storeFile=C:/path/to/presence-release.keystore
-storePassword=...
-keyAlias=presence
-keyPassword=...
-```
-
-Without that file the release variant is unsigned. The keystore and password
-must be kept safe: Android requires the same key to install updates over an
-existing install.
 
 Install on a device or emulator with
 `adb install -r android/app/build/outputs/apk/release/app-release.apk`. The app
