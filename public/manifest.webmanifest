@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Presence — Class Attendance",
+  "name": "Presence — Attendance Tracker for Students",
   "short_name": "Presence",
-  "description": "A timetable and attendance tracker that keeps your data on your own device.",
+  "description": "Offline attendance tracker for students: build your timetable, mark classes, and see whether you can afford to miss one.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

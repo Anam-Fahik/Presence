@@ -58,6 +58,35 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+// Canonical production URL. Update this (and public/robots.txt and
+// public/sitemap.xml) if the app moves to a custom domain.
+const SITE_URL = "https://presence-rouge-ten.vercel.app";
+const SITE_TITLE = "Presence — Attendance Tracker for Students";
+const SITE_DESCRIPTION =
+  "Offline attendance tracker for students: build your timetable, mark classes, and see whether you can afford to miss one. No account, no tracking.";
+const SOCIAL_DESCRIPTION =
+  "Track your own class attendance and know whether you can afford to skip. Offline, private, and built for students.";
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  name: "Presence",
+  url: `${SITE_URL}/`,
+  description: SITE_DESCRIPTION,
+  applicationCategory: "EducationalApplication",
+  operatingSystem: "Android, Web",
+  browserRequirements: "Requires JavaScript",
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  featureList: [
+    "Weekly and rotating class timetables",
+    "Attendance percentage tracking",
+    "Course attendance minimums",
+    "Safe-to-skip guidance",
+    "Offline use",
+    "JSON backup and restore",
+  ],
+};
+
 const themeInitScript = `
 try {
   var m = localStorage.getItem('presence-theme');
@@ -90,22 +119,33 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-title", content: "Presence" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       { name: "format-detection", content: "telephone=no" },
-      { title: "Presence — Track your class attendance" },
+      { title: SITE_TITLE },
+      { name: "description", content: SITE_DESCRIPTION },
+      { name: "robots", content: "index, follow" },
       {
-        name: "description",
+        name: "keywords",
         content:
-          "Track class attendance with your schedule. Add classes manually, then mark each session attended, missed, or cancelled. Everything stays in your browser.",
-      },
-      { property: "og:title", content: "Presence — Track your class attendance" },
-      {
-        property: "og:description",
-        content:
-          "Add your timetable, mark each class attended, missed, or cancelled. Local-only and private by default.",
+          "attendance tracker, student attendance, class attendance, attendance calculator, can I skip class, timetable, offline attendance app",
       },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Presence" },
+      { property: "og:title", content: SITE_TITLE },
+      { property: "og:description", content: SOCIAL_DESCRIPTION },
+      { property: "og:url", content: `${SITE_URL}/` },
+      { property: "og:image", content: `${SITE_URL}/og-image.png` },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      {
+        property: "og:image:alt",
+        content: "Presence attendance tracker for students",
+      },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: SITE_TITLE },
+      { name: "twitter:description", content: SOCIAL_DESCRIPTION },
+      { name: "twitter:image", content: `${SITE_URL}/og-image.png` },
     ],
     links: [
+      { rel: "canonical", href: `${SITE_URL}/` },
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
@@ -114,7 +154,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "icon", href: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png", sizes: "180x180" },
     ],
-    scripts: [{ children: themeInitScript }],
+    scripts: [
+      { children: themeInitScript },
+      { type: "application/ld+json", children: JSON.stringify(STRUCTURED_DATA) },
+    ],
   }),
   shellComponent: RootShell,
   component: RootComponent,
