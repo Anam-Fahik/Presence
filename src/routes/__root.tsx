@@ -123,6 +123,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "description", content: SITE_DESCRIPTION },
       { name: "robots", content: "index, follow" },
       {
+        name: "google-site-verification",
+        content: "W1kgqjvy6G8QvmKo9gtPA7hHc9Z-3hNlpyY3Ze4oXcE",
+      },
+      {
         name: "keywords",
         content:
           "attendance tracker, student attendance, class attendance, attendance calculator, can I skip class, timetable, offline attendance app",
