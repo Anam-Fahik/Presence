@@ -59,6 +59,35 @@ export const SCHEMA_VERSION = 2;
 /** Timestamp given to records that predate the `updated_at` field. */
 const LEGACY_EPOCH = "1970-01-01T00:00:00.000Z";
 
+/**
+ * Hard limits for stored and imported data. Imported backups are untrusted
+ * files: everything is rebuilt field by field with these bounds so a crafted
+ * backup cannot smuggle huge strings, unknown properties or runaway arrays
+ * into the store.
+ */
+const LIMITS = {
+  classes: 2_000,
+  attendance: 20_000,
+  name: 200,
+  place: 120,
+  color: 32,
+  time: 8,
+  timestamp: 40,
+} as const;
+
+const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 const emptyState = (): LocalState => ({
   version: SCHEMA_VERSION,
   schedule: null,
@@ -81,45 +110,138 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function fallbackTimestamp(schedule: LocalSchedule | null) {
-  return schedule?.start_date ? `${schedule.start_date}T00:00:00.000Z` : LEGACY_EPOCH;
+function cleanId(value: unknown): string | null {
+  return typeof value === "string" && ID_RE.test(value) ? value : null;
 }
 
-function timestampOf(record: Record<string, unknown>, fallback: string) {
-  return typeof record.updated_at === "string" ? record.updated_at : fallback;
+function cleanText(value: unknown, max: number): string | null {
+  if (typeof value !== "string" || value.length > max || hasControlChar(value)) return null;
+  return value;
+}
+
+function cleanOptionalText(value: unknown, max: number): string | null {
+  if (value == null) return null;
+  return cleanText(value, max);
+}
+
+function cleanDate(value: unknown): string | null {
+  return typeof value === "string" && DATE_RE.test(value) ? value : null;
+}
+
+function cleanTime(value: unknown): string | null {
+  return typeof value === "string" && TIME_RE.test(value) ? value : null;
+}
+
+function cleanTimestamp(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.length <= LIMITS.timestamp && ISO_RE.test(value)
+    ? value
+    : fallback;
+}
+
+function normalizeSchedule(raw: unknown): LocalSchedule | null {
+  if (!isRecord(raw)) return null;
+  const id = cleanId(raw.id);
+  const mode = raw.mode === "weekly" || raw.mode === "rotating" ? raw.mode : null;
+  const start_date = cleanDate(raw.start_date);
+  if (!id || !mode || !start_date) return null;
+
+  const fallback = `${start_date}T00:00:00.000Z`;
+  const cycle = raw.cycle_days;
+  const cycle_days =
+    mode === "rotating"
+      ? typeof cycle === "number" && Number.isInteger(cycle) && cycle >= 1 && cycle <= 366
+        ? cycle
+        : 6
+      : null;
+
+  return {
+    id,
+    mode,
+    cycle_days,
+    start_date,
+    active: true,
+    updated_at: cleanTimestamp(raw.updated_at, fallback),
+  };
+}
+
+function normalizeClass(raw: unknown, fallback: string): LocalClass | null {
+  if (!isRecord(raw)) return null;
+  const id = cleanId(raw.id);
+  const name = cleanText(raw.name, LIMITS.name);
+  const day_index = raw.day_index;
+  const start_time = cleanTime(raw.start_time);
+  const end_time = cleanTime(raw.end_time);
+  if (
+    !id ||
+    name === null ||
+    name.trim() === "" ||
+    !start_time ||
+    !end_time ||
+    typeof day_index !== "number" ||
+    !Number.isInteger(day_index) ||
+    day_index < 0 ||
+    day_index > 366
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    name,
+    room: cleanOptionalText(raw.room, LIMITS.place),
+    teacher: cleanOptionalText(raw.teacher, LIMITS.place),
+    color: cleanOptionalText(raw.color, LIMITS.color),
+    day_index,
+    start_time,
+    end_time,
+    updated_at: cleanTimestamp(raw.updated_at, fallback),
+    ...(raw.deleted === true ? { deleted: true as const } : {}),
+  };
+}
+
+function normalizeAttendance(raw: unknown, fallback: string): LocalAttendance | null {
+  if (!isRecord(raw)) return null;
+  const class_id = cleanId(raw.class_id);
+  const date = cleanDate(raw.date);
+  const status =
+    raw.status === "attended" || raw.status === "missed" || raw.status === "cancelled"
+      ? raw.status
+      : null;
+  if (!class_id || !date || !status) return null;
+
+  return {
+    class_id,
+    date,
+    status,
+    updated_at: cleanTimestamp(raw.updated_at, fallback),
+    ...(raw.deleted === true ? { deleted: true as const } : {}),
+  };
 }
 
 /**
- * Accepts both v1 and v2 shapes and returns a v2 state. Records written before
- * `updated_at` existed get a deterministic old timestamp, so any later edit wins
- * during a merge.
+ * Accepts both v1 and v2 shapes and returns a v2 state rebuilt from known,
+ * bounded fields. Records written before `updated_at` existed get a
+ * deterministic old timestamp, so any later edit wins during a merge.
  */
 function normalizeState(raw: unknown): LocalState | null {
   if (!isRecord(raw)) return null;
   if (!Array.isArray(raw.classes) || !Array.isArray(raw.attendance)) return null;
   if (typeof raw.version === "number" && raw.version > SCHEMA_VERSION) return null;
 
-  const schedule = isRecord(raw.schedule) ? (raw.schedule as unknown as LocalSchedule) : null;
-  const fallback = fallbackTimestamp(schedule);
+  const schedule = normalizeSchedule(raw.schedule);
+  const fallback = schedule ? `${schedule.start_date}T00:00:00.000Z` : LEGACY_EPOCH;
 
-  const scheduleOut: LocalSchedule | null = schedule
-    ? {
-        ...schedule,
-        updated_at: timestampOf(schedule as unknown as Record<string, unknown>, fallback),
-      }
-    : null;
+  const classes = raw.classes
+    .slice(0, LIMITS.classes)
+    .map((c) => normalizeClass(c, fallback))
+    .filter((c): c is LocalClass => c !== null);
 
-  const classes = raw.classes.filter(isRecord).map((c) => ({
-    ...(c as unknown as LocalClass),
-    updated_at: timestampOf(c, fallback),
-  }));
+  const attendance = raw.attendance
+    .slice(0, LIMITS.attendance)
+    .map((a) => normalizeAttendance(a, fallback))
+    .filter((a): a is LocalAttendance => a !== null);
 
-  const attendance = raw.attendance.filter(isRecord).map((a) => ({
-    ...(a as unknown as LocalAttendance),
-    updated_at: timestampOf(a, fallback),
-  }));
-
-  return { version: SCHEMA_VERSION, schedule: scheduleOut, classes, attendance };
+  return { version: SCHEMA_VERSION, schedule, classes, attendance };
 }
 
 function read(): LocalState {
@@ -357,15 +479,24 @@ export function parseExport(text: string): ExportPayload {
     throw new Error("That file is not valid JSON.");
   }
   if (!isRecord(parsed)) throw new Error("That file is not a Presence backup.");
+  if (parsed.app !== undefined && parsed.app !== "presence") {
+    throw new Error("That file is not a Presence backup.");
+  }
 
   const candidate = isRecord(parsed.state) ? parsed.state : parsed;
+  if (
+    (Array.isArray(candidate.classes) && candidate.classes.length > LIMITS.classes) ||
+    (Array.isArray(candidate.attendance) && candidate.attendance.length > LIMITS.attendance)
+  ) {
+    throw new Error("That backup is too large to import.");
+  }
   const state = normalizeState(candidate);
   if (!state) throw new Error("That file does not contain Presence data.");
 
   return {
     app: "presence",
     version: SCHEMA_VERSION,
-    exported_at: typeof parsed.exported_at === "string" ? parsed.exported_at : nowISO(),
+    exported_at: cleanTimestamp(parsed.exported_at, nowISO()),
     state,
   };
 }

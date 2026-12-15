@@ -1,6 +1,16 @@
+import { Capacitor } from "@capacitor/core";
 import { toast } from "sonner";
 
 export const THEME_COLORS = { light: "#fafafb", dark: "#14161f" };
+
+/** True inside the Android/iOS Capacitor shell, false in a browser/PWA. */
+export function isNativeApp() {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 /** Keeps the status-bar colour in step with the in-app theme. */
 export function applyThemeColor(dark: boolean) {
@@ -12,15 +22,30 @@ export function applyThemeColor(dark: boolean) {
     meta.setAttribute("name", "theme-color");
     meta.setAttribute("content", content);
     document.head.appendChild(meta);
-    return;
+  } else {
+    // The boot script can add one before React renders its own, so keep only the
+    // first and drop duplicates instead of leaving conflicting colours behind.
+    metas.forEach((meta, index) => {
+      if (index === 0) meta.setAttribute("content", content);
+      else meta.remove();
+    });
   }
 
-  // The boot script can add one before React renders its own, so keep only the
-  // first and drop duplicates instead of leaving conflicting colours behind.
-  metas.forEach((meta, index) => {
-    if (index === 0) meta.setAttribute("content", content);
-    else meta.remove();
-  });
+  if (isNativeApp()) void syncNativeChrome(dark);
+}
+
+async function syncNativeChrome(dark: boolean) {
+  try {
+    const { StatusBar, Style } = await import("@capacitor/status-bar");
+    // Style.Dark means light icons for a dark background, and vice versa.
+    await StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light });
+    if (Capacitor.getPlatform() === "android") {
+      await StatusBar.setOverlaysWebView({ overlay: false });
+      await StatusBar.setBackgroundColor({ color: dark ? THEME_COLORS.dark : THEME_COLORS.light });
+    }
+  } catch {
+    // Status bar theming is cosmetic; the app works without it.
+  }
 }
 
 /**
@@ -31,6 +56,9 @@ export function applyThemeColor(dark: boolean) {
  */
 export function registerServiceWorker() {
   if (!import.meta.env.PROD) return;
+  // The APK bundles every asset inside the app, so a service worker would only
+  // add a second cache layer (and update toasts) on top of the packaged files.
+  if (isNativeApp()) return;
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   if (window.location.protocol !== "https:" && window.location.hostname !== "localhost") return;
 

@@ -42,7 +42,7 @@ import {
   type ExportPayload,
   type ImportMode,
 } from "@/lib/local-store";
-import { applyThemeColor } from "@/lib/pwa";
+import { applyThemeColor, isNativeApp } from "@/lib/pwa";
 import {
   DEFAULT_STATUS_OPTIONS,
   readDefaultStatus,
@@ -157,6 +157,38 @@ function AppPage() {
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [qc]);
+
+  // Android's back gesture closes a sheet or editor first, then returns to
+  // Today, and only exits the app from the main screen.
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let cancelled = false;
+    let detach: (() => void) | undefined;
+
+    void import("@capacitor/app").then(async ({ App }) => {
+      const handle = await App.addListener("backButton", ({ canGoBack }) => {
+        if (dataOpen) {
+          setDataOpen(false);
+        } else if (editing) {
+          qc.invalidateQueries();
+          setEditing(false);
+        } else if (view === "courses") {
+          setView("today");
+        } else if (canGoBack) {
+          window.history.back();
+        } else {
+          void App.exitApp();
+        }
+      });
+      if (cancelled) void handle.remove();
+      else detach = () => void handle.remove();
+    });
+
+    return () => {
+      cancelled = true;
+      detach?.();
+    };
+  }, [dataOpen, editing, view, qc]);
 
   const toggleDark = () => {
     const next = !darkState;
@@ -1439,6 +1471,9 @@ function CoursesView({
   );
 }
 
+/** Refuse giant files before reading them into memory. Normal backups are tiny. */
+const MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+
 function DataSheet({
   open,
   onClose,
@@ -1490,13 +1525,45 @@ function DataSheet({
 
   if (!open) return null;
 
-  const backup = () => {
+  const backup = async () => {
     const payload = exportState();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const json = JSON.stringify(payload, null, 2);
+    const filename = `presence-${payload.exported_at.slice(0, 10)}.json`;
+
+    if (isNativeApp()) {
+      try {
+        // Android WebView ignores <a download> on blobs, so write the file to
+        // the app cache and open the system share sheet (Save to Files, Drive,
+        // or send it to another device).
+        const { Filesystem, Directory, Encoding } = await import("@capacitor/filesystem");
+        const { Share } = await import("@capacitor/share");
+        const written = await Filesystem.writeFile({
+          // The Android FileProvider is scoped to cache/exports, so only
+          // backups written here can be handed to the share sheet.
+          path: `exports/${filename}`,
+          data: json,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+          recursive: true,
+        });
+        await Share.share({
+          title: "Presence backup",
+          dialogTitle: "Save or share your backup",
+          files: [written.uri],
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not export the backup";
+        // Backing out of the share sheet is a normal choice, not a failure.
+        if (!/cancel/i.test(message)) toast.error(message);
+      }
+      return;
+    }
+
+    const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `presence-${payload.exported_at.slice(0, 10)}.json`;
+    anchor.download = filename;
     anchor.click();
     URL.revokeObjectURL(url);
     toast.success("Backup downloaded");
@@ -1504,6 +1571,10 @@ function DataSheet({
 
   const readFile = async (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_BACKUP_BYTES) {
+      toast.error("That backup file is too large.");
+      return;
+    }
     try {
       setPending(parseExport(await file.text()));
     } catch (error) {
@@ -1645,7 +1716,7 @@ function DataSheet({
 
           <div className="mt-4 space-y-2">
             <button
-              onClick={backup}
+              onClick={() => void backup()}
               className="w-full flex items-center justify-center gap-2 h-12 rounded-xl bg-foreground text-background font-extrabold text-sm active:scale-[0.98] transition-transform"
             >
               <Download className="size-4" /> Export backup

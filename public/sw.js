@@ -7,12 +7,11 @@
  * for a normal deploy it is not needed, because navigations are network-first
  * and asset filenames are content-hashed.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 
 const SHELL_CACHE = `presence-shell-${VERSION}`;
 const ASSET_CACHE = `presence-assets-${VERSION}`;
-const FONT_CACHE = `presence-fonts-${VERSION}`;
-const CACHES = [SHELL_CACHE, ASSET_CACHE, FONT_CACHE];
+const CACHES = [SHELL_CACHE, ASSET_CACHE];
 
 /** Public files that never change name, so they can be precached up front. */
 const CORE = [
@@ -76,12 +75,9 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  if (url.origin !== self.location.origin) {
-    if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
-      event.respondWith(cacheFirst(FONT_CACHE, request));
-    }
-    return;
-  }
+  // Only same-origin files are served and cached; every asset and font is
+  // bundled with the app, so cross-origin requests are left alone.
+  if (url.origin !== self.location.origin) return;
 
   // There is no API today. If one ever appears, do not cache it by accident.
   if (url.pathname.startsWith("/api/")) return;
