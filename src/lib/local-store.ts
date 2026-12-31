@@ -355,6 +355,146 @@ export function deleteSchedule() {
   return { ok: true };
 }
 
+function localDateISO(date: Date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** Date of a weekday (Mon = 0) `weeksAgo` weeks back from the current week. */
+function sampleDate(dayIndex: number, weeksAgo: number) {
+  const now = new Date();
+  const offsetFromMonday = (now.getDay() + 6) % 7;
+  return localDateISO(
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - offsetFromMonday + dayIndex - weeksAgo * 7,
+    ),
+  );
+}
+
+/**
+ * Fills an empty store with a small weekly timetable and some marked sessions,
+ * so the app can be tried or tested without typing a schedule first. Refuses to
+ * overwrite an existing schedule rather than risk someone's real attendance.
+ */
+export function loadSampleData() {
+  const state = read();
+  if (state.schedule) return { ok: false as const };
+
+  const stamp = nowISO();
+  const now = new Date();
+  const todayIdx = (now.getDay() + 6) % 7;
+  const day = (offset: number) => (((todayIdx + offset) % 7) + 7) % 7;
+
+  const laToday = makeId();
+  const physicsToday = makeId();
+  const laOther = makeId();
+  const chemistry = makeId();
+  const physicsOther = makeId();
+
+  const classes: LocalClass[] = [
+    {
+      id: laToday,
+      name: "Linear Algebra",
+      room: "Room 204",
+      teacher: "Dr. Rao",
+      color: null,
+      day_index: day(0),
+      start_time: "15:00",
+      end_time: "16:00",
+      updated_at: stamp,
+    },
+    {
+      id: physicsToday,
+      name: "Physics",
+      room: "Lab 2",
+      teacher: "Prof. Iyer",
+      color: null,
+      day_index: day(0),
+      start_time: "17:00",
+      end_time: "18:00",
+      updated_at: stamp,
+    },
+    {
+      id: laOther,
+      name: "Linear Algebra",
+      room: "Room 204",
+      teacher: "Dr. Rao",
+      color: null,
+      day_index: day(-2),
+      start_time: "09:00",
+      end_time: "10:30",
+      updated_at: stamp,
+    },
+    {
+      id: chemistry,
+      name: "Chemistry",
+      room: "Lab 1",
+      teacher: "Dr. Sen",
+      color: null,
+      day_index: day(1),
+      start_time: "10:00",
+      end_time: "11:30",
+      updated_at: stamp,
+    },
+    {
+      id: physicsOther,
+      name: "Physics",
+      room: "Lab 2",
+      teacher: "Prof. Iyer",
+      color: null,
+      day_index: day(-3),
+      start_time: "11:00",
+      end_time: "12:00",
+      updated_at: stamp,
+    },
+  ];
+
+  const dayIndexById = new Map(classes.map((c) => [c.id, c.day_index]));
+  const marks: Array<{
+    class_id: string;
+    weeksAgo: number;
+    status: AttendanceStatus;
+  }> = [
+    // Linear Algebra: 2 attended, 2 missed -> 50%, below the default 75%.
+    { class_id: laOther, weeksAgo: 1, status: "attended" },
+    { class_id: laOther, weeksAgo: 2, status: "attended" },
+    { class_id: laToday, weeksAgo: 1, status: "missed" },
+    { class_id: laToday, weeksAgo: 2, status: "missed" },
+    // Physics: 3 attended, 1 cancelled -> 100%.
+    { class_id: physicsToday, weeksAgo: 1, status: "attended" },
+    { class_id: physicsToday, weeksAgo: 2, status: "attended" },
+    { class_id: physicsOther, weeksAgo: 1, status: "attended" },
+    { class_id: physicsOther, weeksAgo: 2, status: "cancelled" },
+    // Chemistry is intentionally left unmarked.
+  ];
+  const attendance: LocalAttendance[] = marks.map((mark) => ({
+    class_id: mark.class_id,
+    date: sampleDate(dayIndexById.get(mark.class_id) ?? 0, mark.weeksAgo),
+    status: mark.status,
+    updated_at: stamp,
+  }));
+
+  const sample: LocalState = {
+    version: SCHEMA_VERSION,
+    schedule: {
+      id: makeId(),
+      mode: "weekly",
+      cycle_days: null,
+      start_date: sampleDate(0, 0),
+      active: true,
+      updated_at: stamp,
+    },
+    classes,
+    attendance,
+  };
+  write(sample);
+  return { ok: true as const, classes: classes.length, attendance: attendance.length };
+}
+
 export function getAttendanceForRange(input: { from: string; to: string }) {
   return read().attendance.filter((a) => a.date >= input.from && a.date <= input.to && !a.deleted);
 }

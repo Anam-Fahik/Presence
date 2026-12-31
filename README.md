@@ -17,18 +17,28 @@ view, and no shared records.
 - Weekly and rotating-cycle class schedules
 - Add classes with room and teacher details
 - Per-day attendance: attended, missed, or cancelled
-- Mark-all present/absent shortcuts
-- Pinned week strip starting on today, with a daily attendance percentage;
-  cancelled classes are excluded from the percentage
-- Courses tab with per-course totals, a minimum attendance percentage, and how
-  many classes to attend or skip to reach it
+- Mark-all present/absent shortcuts with Undo; cancelled classes are left alone
+- Pinned week strip starting on today, with attendance dots under each day and a
+  daily attendance percentage; cancelled classes are excluded from the percentage
+- Tapping the Today tab (even while already on Today) or the Presence logo
+  returns to the real current day; calendar button jumps to any date, swipe
+  left/right steps a day, and arrow keys / `T` work on desktop
+- Live "Happening now / Up next" banner on Today, with Now/Next badges on cards
+- Courses overview with overall attendance, on-track / at-risk / unmarked
+  counts, filters, and expandable per-course timetable slots and attendance
+  history
+- Per-course totals, a minimum attendance percentage, and how many classes to
+  attend or skip to reach it
 - Safe-to-skip guidance: whether missing the next class keeps a course above its
   minimum, or how many classes can still be missed
 - Course minimums on Today cards while marking attendance
 - Global course minimum in Settings, overridable per course in the schedule
   editor
+- Load sample timetable on the setup screen with dummy classes and attendance
+  history for trying the app without typing a schedule
 - JSON backup export and import
-- Light and dark mode
+- Light and dark mode, offline indicator, and an in-app install prompt where the
+  browser supports it
 - Attendance data persists across refreshes via `localStorage`
 - Android APK and installable PWA that work fully offline
 
